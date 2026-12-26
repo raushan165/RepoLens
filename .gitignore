@@ -1,0 +1,15 @@
+.env
+.venv/
+node_modules/
+__pycache__/
+server/data/
+web/dist/
+*.log
+
+.codex/
+.env.*
+!.env.example
+runtime/
+*.zip
+*.pem
+*.key
