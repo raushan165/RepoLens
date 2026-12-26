@@ -1,0 +1,155 @@
+.rltools {
+  font-size: 14px;
+  min-width: 0;
+}
+.rltools select,
+.rltools label,
+.rltools textarea {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg);
+  color: inherit;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline-color: var(--cyan);
+}
+.rltools label:focus-within {
+  border-color: var(--cyan);
+}
+.rltools input {
+  width: 100%;
+  min-width: 0;
+  outline: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.rltools textarea {
+  width: 100%;
+  font: 14px/1.6 monospace;
+}
+.rlbox {
+  padding: clamp(14px, 3vw, 30px);
+  overflow-wrap: anywhere;
+}
+.rltools p {
+  color: var(--muted);
+  margin: 16px 0;
+  line-height: 1.65;
+}
+.rlbox h3 {
+  font-size: 17px;
+  font-weight: 600;
+  margin-top: 24px;
+}
+.rlbox article h1 {
+  font-weight: 650;
+  font-size: 26px;
+  margin: 16px 0;
+}
+.rlbox article h2 {
+  font-weight: 600;
+  font-size: 19px;
+  border-top: 1px solid var(--line);
+  margin: 24px 0 14px;
+  padding-top: 20px;
+}
+.rlbox article li {
+  list-style: disc;
+  margin: 6px 0 6px 20px;
+}
+.rlbox code {
+  color: var(--cyan);
+}
+.rlrow,
+.rlbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 0;
+  width: 100%;
+}
+.rlrow {
+  text-align: left;
+  border-top: 1px solid var(--line);
+  color: var(--cyan);
+}
+.rlrow:hover {
+  background: #51deed09;
+}
+.rlrow span {
+  min-width: 0;
+}
+.rlrow code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.rl-editor {
+  display: grid;
+  grid-template-columns: clamp(205px, 22vw, 320px) minmax(0, 1fr);
+  overflow: hidden;
+}
+.rl-editor aside {
+  padding: 12px;
+  border-right: 1px solid var(--line);
+  max-height: calc(58vh + 138px);
+  overflow: auto;
+}
+.rl-editor aside button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  padding: 9px;
+  width: 100%;
+  border-radius: 6px;
+  color: var(--muted);
+  text-align: left;
+}
+.rl-editor aside span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.rl-editor aside svg,
+.rlrow svg {
+  flex-shrink: 0;
+}
+.rl-editor aside label {
+  margin-bottom: 12px;
+}
+.rl-editor aside button:hover,
+.rl-editor aside .sel {
+  background: #51deed12;
+  color: var(--cyan);
+}
+.rl-editor .rlbar {
+  padding: 12px;
+  min-width: 0;
+}
+.rlbar .btn {
+  flex-shrink: 0;
+}
+.rlbox .rlbar {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  padding-top: 0;
+}
+@media (max-width: 960px) {
+  .rl-editor {
+    display: block;
+  }
+  .rl-editor aside {
+    display: none;
+  }
+}
