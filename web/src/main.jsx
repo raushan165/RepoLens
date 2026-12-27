@@ -472,7 +472,6 @@ function FileChat({ repo, file, open, ask, busy, gemini }) {
               {failure} Your question is still below.
             </div>}
           </div>
-          {gemini && <small>Gemini receives your question and relevant code.</small>}
           {!gemini ? <ConnectGemini open={open} /> : <form className="flex gap-2" onSubmit={e => {
             e.preventDefault()
             if (!value.trim() || busy || pending) return
@@ -643,6 +642,8 @@ function App() {
     path,
     line,
   }
+  const isGraph = view === 'graph'
+  const goBack = () => history.state?.lens > 0 ? history.back() : reset()
   const hidden = !repo && view !== 'settings'
   const message = error && (
     <div
@@ -709,8 +710,14 @@ function App() {
             <button className="hamb" onClick={() => toggle(true)}>
               <Menu />
             </button>
-            <span className="crumb">Workspace</span>
-            <ChevronRight className="crumb" size={15} />
+            {isGraph ? (
+              <button className="workspace-back" onClick={goBack} title="Go back">
+                <ArrowLeft size={15} /> Workspace
+              </button>
+            ) : (
+              <span className="crumb">Workspace</span>
+            )}
+            <ChevronRight className={isGraph ? 'text-[var(--muted)]' : 'crumb'} size={15} />
             {nav[view][1]}
           </div>
           <div className="flex items-center gap-5">
@@ -727,13 +734,13 @@ function App() {
               }}
             >
               <Plus />
-              Import repo
+              <span className={isGraph ? 'max-[520px]:sr-only' : undefined}>Import repo</span>
             </button>
           </div>
         </header>
-        <main>
+        <main className={isGraph ? 'architecture-page' : undefined}>
           {!modal && message}
-          {!modal && busy && (
+          {!modal && busy && !(isGraph && busy === 'Waiting for Gemini') && (
             <p className="mb-3 text-sm flex items-center gap-2">
               <LoaderCircle size={15} className="animate-spin" />
               {busy}…
@@ -747,29 +754,29 @@ function App() {
             )
           ) : (
             <>
-              <div className="between mb-6">
-                <div className="flex gap-3 items-center min-w-0">
-                  {(history.state?.lens > 0 || view !== 'overview') && (
-                    <button
-                      className="btn shrink-0"
-                      onClick={() =>
-                        history.state?.lens > 0 ? history.back() : reset()
-                      }
-                    >
-                      <ArrowLeft size={16} />
-                      Back
+              {!isGraph && (
+                <div className="between mb-6">
+                  <div className="flex gap-3 items-center min-w-0">
+                    {(history.state?.lens > 0 || view !== 'overview') && (
+                      <button
+                        className="btn shrink-0"
+                        onClick={goBack}
+                      >
+                        <ArrowLeft size={16} />
+                        Back
+                      </button>
+                    )}
+                    <h1 className="break-all">
+                      {view === 'overview' ? repo.name : nav[view][1]}
+                    </h1>
+                  </div>
+                  {view === 'overview' && (
+                    <button className="btn shrink-0" onClick={() => open('chat')}>
+                      <Sparkles color="var(--cyan)" /> Ask RepoLens
                     </button>
                   )}
-                  <h1 className="break-all">
-                    {view === 'overview' ? repo.name : nav[view][1]}
-                  </h1>
                 </div>
-                {view === 'overview' && (
-                  <button className="btn shrink-0" onClick={() => open('chat')}>
-                    <Sparkles color="var(--cyan)" /> Ask RepoLens
-                  </button>
-                )}
-              </div>
+              )}
               {view === 'overview' ? (
                 <Dashboard {...props} />
               ) : view === 'graph' ? (

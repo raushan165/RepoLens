@@ -398,11 +398,34 @@ p,
   display: flex;
   height: 370px;
 }
-.graph-workspace.expanded {
-  height: max(480px, calc(100dvh - 270px));
+.workspace-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  padding-block: 8px;
 }
-.inspecting .graph-workspace {
-  height: max(510px, calc(100dvh - 205px));
+.workspace-back:hover,
+.workspace-back:focus-visible {
+  color: var(--cyan);
+}
+.architecture-page {
+  height: calc(100dvh - 64px);
+  min-height: 580px;
+  max-width: none;
+  padding: clamp(10px, 1.3vw, 20px);
+  display: flex;
+  flex-direction: column;
+}
+.architecture-page .graph-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.graph-workspace.expanded {
+  flex: 1;
+  min-height: 0;
+  height: auto;
 }
 .map-preview,
 .map-preview .react-flow__pane,
