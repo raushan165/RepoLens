@@ -113,6 +113,80 @@ function describe(repo, file) {
   const text = sentences.slice(0, 4).join(' ').replace(/^It /, 'This file ')
   return text.length > 460 ? text.slice(0, 457) + '…' : text
 }
+const sizeKey = 'repolens.graph.chatWidth'
+
+export function GraphPanel({ children }) {
+  const panel = React.useRef(null)
+  const drag = React.useRef(null)
+  const [available, setAvailable] = React.useState(0)
+  const [preferred, setPreferred] = React.useState(() => {
+    const saved = Number(localStorage.getItem(sizeKey))
+    return Number.isFinite(saved) && saved > 0 ? saved : null
+  })
+  React.useLayoutEffect(() => {
+    const workspace = panel.current.parentElement
+    const measure = () => setAvailable(workspace.clientWidth)
+    const observer = new ResizeObserver(measure)
+    measure()
+    observer.observe(workspace)
+    return () => observer.disconnect()
+  }, [])
+
+  // On phones the panel floats above the graph instead of squeezing it.
+  const overlay = available <= 560
+  const max = Math.max(0, available - (overlay ? 0 : 210))
+  const min = Math.min(260, max)
+  const clamp = n => Math.round(Math.max(min, Math.min(n, max)))
+  const initial = overlay ? max : Math.max(350, Math.min(440, available * 0.32))
+  const width = clamp(preferred ?? initial)
+  const save = n => {
+    setPreferred(n)
+    if (n === null) localStorage.removeItem(sizeKey)
+    else localStorage.setItem(sizeKey, String(n))
+  }
+  const sizeAt = x => clamp(drag.current.width + drag.current.x - x)
+
+  return (
+    <div ref={panel} className={'graph-side' + (overlay ? ' floating' : '')} style={{ width }}>
+      <div
+        className="graph-divider"
+        role="separator"
+        aria-label="Resize file and chat panel"
+        aria-orientation="vertical"
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={width}
+        aria-valuetext={width + ' pixels'}
+        tabIndex={0}
+        title="Drag to resize · Double-click to reset"
+        onPointerDown={e => {
+          if (!e.isPrimary || e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          drag.current = { id: e.pointerId, x: e.clientX, width }
+        }}
+        onPointerMove={e => {
+          if (drag.current?.id === e.pointerId) setPreferred(sizeAt(e.clientX))
+        }}
+        onPointerUp={e => {
+          if (drag.current?.id !== e.pointerId) return
+          save(sizeAt(e.clientX))
+          drag.current = null
+        }}
+        onLostPointerCapture={() => { drag.current = null }}
+        onDoubleClick={() => save(null)}
+        onKeyDown={e => {
+          const step = e.shiftKey ? 50 : 10
+          const sizes = { ArrowLeft: width + step, ArrowRight: width - step, Home: max, End: min }
+          if (typeof sizes[e.key] !== 'number' && e.key !== 'Enter') return
+          e.preventDefault()
+          save(e.key === 'Enter' ? null : clamp(sizes[e.key]))
+        }}
+      />
+      {children}
+    </div>
+  )
+}
+
 export default function Preview({
   file,
   repo,
