@@ -105,7 +105,7 @@
   min-height: 0;
   overflow: auto;
 }
-.rl-editor aside button {
+.rl-editor aside button, .file-picker button {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -116,7 +116,7 @@
   color: var(--muted);
   text-align: left;
 }
-.rl-editor aside span {
+.rl-editor aside span, .file-picker span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -130,7 +130,7 @@
   margin-bottom: 12px;
 }
 .rl-editor aside button:hover,
-.rl-editor aside .sel {
+.rl-editor aside .sel, .file-picker button:hover, .file-picker .sel {
   background: #51deed12;
   color: var(--cyan);
 }
@@ -190,4 +190,20 @@
     border-left: 0;
     border-top: 1px solid var(--line);
   }
+}
+
+.file-pages { display:flex; align-items:center; justify-content:space-between; font-size:12px }
+.rltools .file-pages button { width:auto; padding:6px 14px; font-size:18px }
+.file-picker { position:relative; width:100%; min-width:0 }
+.file-picker > button { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.file-picker > div {
+  position:absolute;
+  z-index:20;
+  width:100%;
+  padding:8px;
+  background:var(--bg);
+  border:1px solid var(--line);
+  border-radius:8px;
+  max-height:40vh;
+  overflow:auto;
 }

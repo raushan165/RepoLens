@@ -120,6 +120,7 @@ export async function githubFiles(name, token) {
     chunks.push(part)
   }
   const zip = await yauzl.fromBufferPromise(Buffer.concat(chunks))
+  chunks.length = 0
   const files = []
   let bytes = 0
   try {

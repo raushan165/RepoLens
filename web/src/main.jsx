@@ -409,12 +409,18 @@ function Ask({ repo, open, ask, busy, gemini }) {
 function Dashboard(p) {
   const { repo, open } = p,
     files = repo.files
-  const languages = {}
-  files.forEach((f) => {
-    let k = f.language || 'Other'
-    languages[k] = (languages[k] || 0) + 1
-  })
-  const langs = Object.entries(languages).sort((a, b) => b[1] - a[1])
+  const { langs, lines, symbols } = React.useMemo(() => {
+    const languages = {}
+    files.forEach((f) => {
+      let k = f.language || 'Other'
+      languages[k] = (languages[k] || 0) + 1
+    })
+    return {
+      langs: Object.entries(languages).sort((a, b) => b[1] - a[1]),
+      lines: files.reduce((n, f) => n + (f.lineCount ?? f.content.split('\n').length), 0),
+      symbols: files.reduce((n, f) => n + f.symbols.length, 0),
+    }
+  }, [files])
   return (
     <>
       <div className="stats">
@@ -423,9 +429,9 @@ function Dashboard(p) {
           [
             CodeXml,
             'Lines of code',
-            files.reduce((n, f) => n + f.content.split('\n').length, 0),
+            lines,
           ],
-          [Braces, 'Symbols', files.reduce((n, f) => n + f.symbols.length, 0)],
+          [Braces, 'Symbols', symbols],
           [Waypoints, 'Dependencies', repo.edges.length],
         ].map(([Icon, label, n], i) => (
           <div key={label} className="panel">
@@ -649,7 +655,7 @@ function App() {
       id ||
       data.repos.find((r) => r.id === localStorage.lastRepo)?.id ||
       data.repos[0]?.id
-    select(record || (id ? await api('/api/repos/' + id) : null))
+    select(record || (id ? await api('/api/repos/' + id + '?compact=1') : null))
     if (id) localStorage.lastRepo = id
     show(!id)
     reset()
@@ -678,7 +684,7 @@ function App() {
   const add = (data) =>
     run(async () => {
       const r = await api(
-        '/api/repos',
+        '/api/repos?compact=1',
         typeof data === 'function' ? await data() : data,
       )
       await load(r.id, r)

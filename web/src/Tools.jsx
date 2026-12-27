@@ -1,3 +1,5 @@
+import useSource from './useSource'
+import { investigate } from '../../server/workspace.js'
 import React, { useState, useMemo, lazy, Suspense } from 'react'
 import {
   Search,
@@ -36,7 +38,12 @@ function affected(repo, path) {
     }
   return list
 }
-function documentation(repo) {
+function documentation(repo, files = repo.files) {
+  const byFile = new Map()
+  for (const edge of repo.edges) {
+    if (!byFile.has(edge.source)) byFile.set(edge.source, [])
+    byFile.get(edge.source).push(edge)
+  }
   const safe = (s) => String(s).replace(/[`\r\n]/g, '')
   return [
     '# ' + safe(repo.name),
@@ -61,15 +68,15 @@ function documentation(repo) {
       )
       .join('\n') || 'No routes detected.',
     '## File reference',
-    ...repo.files.map((f) => {
-      const deps = repo.edges.filter((e) => e.source === f.path)
+    ...files.map((f) => {
+      const deps = byFile.get(f.path) || []
       return (
         '### `' +
         safe(f.path) +
         '`\n\n' +
         f.language +
         ' · ' +
-        f.content.split('\n').length +
+        (f.lineCount ?? f.content.split('\n').length) +
         ' lines\n\n' +
         f.symbols
           .map(
@@ -94,64 +101,44 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
   const go = (p, l = 1) => view === 'code'
     ? update({ ...page, path: p, line: l })
     : open('code', p, l)
-  const rows = useMemo(() => {
-    if (!q.trim() || view !== 'debug') return []
-    const matches = [],
-      query = q.trim().toLowerCase()
-    for (const frame of q.split('\n')) {
-      const clean = frame.replaceAll('\\', '/')
-      const hit =
-        files
-          .filter(
-            (f) =>
-              clean.includes(f.path + ':') ||
-              clean.includes('"' + f.path + '"'),
-          )
-          .sort((a, b) => b.path.length - a.path.length)[0] ||
-        files.find(
-          (f) =>
-            clean.includes(f.path.split('/').pop() + ':') ||
-            clean.includes(f.path.split('/').pop() + '"'),
-        )
-      if (hit) {
-        const n =
-          Number(
-            clean
-              .split(hit.path.split('/').pop())
-              .pop()
-              .match(/^(?::|", line )(\d+)/)?.[1],
-          ) || 1
-        matches.push({
-          path: hit.path,
-          line: n,
-          text: hit.content.split('\n')[n - 1] || frame,
-        })
+  const {source, error} = useSource(repo.id, view === 'code' ? file : null)
+  const [search, setSearch] = useState(null)
+  const rows = search?.query === q ? search.rows : []
+  React.useEffect(() => {
+    if (!q.trim() || view !== 'debug') return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        let results
+        if (files[0]?.content !== undefined) results = investigate(files, q)
+        else {
+          const response = await fetch('/api/repos/' + repo.id + '/investigate', {
+            method: 'POST', signal: controller.signal,
+            headers: {'Content-Type': 'application/json'}, body: JSON.stringify({query:q}),
+          })
+          const data = await response.json()
+          if (!response.ok) throw Error(data.error || 'Search failed.')
+          results = data
+        }
+        if (!controller.signal.aborted) setSearch({query:q, rows:results})
+      } catch (err) {
+        if (!controller.signal.aborted) setSearch({query:q, rows:[], error:err.message})
       }
-    }
-    if (matches.length) return matches
-    const needle = query.split(/\n/)[0].split(/:\s+/).pop().split(/\s+at\s+/)[0]
-    for (const f of files) {
-      if (f.path.toLowerCase().includes(query))
-        matches.push({ path: f.path, line: 1, text: 'File name' })
-      const lines = f.content.split('\n')
-      for (let i = 0; i < lines.length; i++) {
-        if (needle && lines[i].toLowerCase().includes(needle))
-          matches.push({ path: f.path, line: i + 1, text: lines[i] })
-        if (matches.length >= 200) return matches
-      }
-    }
-    return matches
-  }, [q, view, files])
-  const md = useMemo(
-    () => (view === 'docs' ? documentation(repo) : ''),
-    [repo, view],
-  )
+    }, 350)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [q, view, files, repo.id])
+  const [docPage, setDocPage] = useState(0)
+  const md = useMemo(() => view === 'docs'
+    ? documentation(repo, files.slice(docPage * 25, docPage * 25 + 25)) : '',
+    [repo, view, docPage, files])
   const impacts = useMemo(
     () => (view === 'impact' && file ? affected(repo, file.path) : []),
     [view, repo, file],
   )
   if (!file) return <p>No source files available.</p>
-  const chooser = (
+  const chooser = files.length > 200 ? (
+    <FilePicker files={files} file={file} choose={p => view === 'code' ? go(p) : open(view, p, 1)} />
+  ) : (
     <select
       aria-label="Select file"
       value={file.path}
@@ -177,28 +164,17 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
                 onChange={(e) => setQ(e.target.value)}
               />
             </label>
-            {files
-              .filter((f) => f.path.toLowerCase().includes(q.toLowerCase()))
-              .map((f) => (
-                <button
-                  title={f.path}
-                  key={f.path}
-                  className={f === file ? 'sel' : ''}
-                  onClick={() => go(f.path)}
-                >
-                  <FileCode2 size={15} />
-                  <span>{f.path}</span>
-                </button>
-              ))}
+            <FileList key={q} files={files} query={q} file={file} go={go} />
           </aside>
           <div className="source-column">
             <div className="rlbar">{chooser}</div>
             <Suspense fallback={<p>Opening source…</p>}>
-              <Source file={file} line={line} />
+              {!source && <p role="status">{error || 'Opening source…'}</p>}
+              <Source file={source} line={line} />
             </Suspense>
             <div className="rlbar">
               <small>
-                {file.language} · {file.content.split('\n').length} lines
+                {file.language} · {file.lineCount ?? file.content.split('\n').length} lines
               </small>
               {file.symbols.length > 0 && (
                 <select
@@ -237,9 +213,9 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
           />
           <p>
             {q.trim()
-              ? rows.length
+              ? search?.query !== q ? 'Searching…' : search.error || (rows.length
                 ? (rows.length === 200 ? 'First 200' : rows.length) + ' matches'
-                : 'No matches. Try a shorter phrase.'
+                : 'No matches. Try a shorter phrase.')
               : 'Matches will appear here.'}
           </p>
           {rows.map((r, i) => (
@@ -304,7 +280,7 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
             <button
               className="btn"
               onClick={async () => {
-                await navigator.clipboard.writeText(md)
+                await navigator.clipboard.writeText(documentation(repo))
                 copy(true)
                 setTimeout(() => copy(false), 1600)
               }}
@@ -317,7 +293,7 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
               onClick={() => {
                 const a = document.createElement('a')
                 a.href = URL.createObjectURL(
-                  new Blob([md], { type: 'text/markdown' }),
+                  new Blob([documentation(repo)], { type: 'text/markdown' }),
                 )
                 a.download = 'REPOSITORY.md'
                 a.click()
@@ -328,6 +304,12 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
               Download
             </button>
           </div>
+          {files.length > 25 && <div className="rlbar">
+            <button className="btn" disabled={!docPage} onClick={() => setDocPage(docPage - 1)}>Previous</button>
+            File reference · {docPage + 1} / {Math.ceil(files.length / 25)}
+            <button className="btn" disabled={(docPage + 1)*25 >= files.length}
+              onClick={() => setDocPage(docPage + 1)}>Next</button>
+          </div>}
           <article>
             <Markdown skipHtml components={{ img: () => null }}>
               {md}
@@ -340,4 +322,45 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
 }
 export default function ToolView(props) {
   return <Tools key={props.repo.id + props.view} {...props} />
+}
+
+function FileList({files, query, file, go}) {
+  const [page, setPage] = useState(0)
+  const filtered = useMemo(() => {
+    const term = query.toLowerCase()
+    return term ? files.filter(f => f.path.toLowerCase().includes(term)) : files
+  }, [files, query])
+  const size = 50
+  return <>
+    {filtered.length > size && <div className="file-pages">
+      <button aria-label="Previous files" disabled={!page} onClick={() => setPage(page-1)}>‹</button>
+      {page+1}/{Math.ceil(filtered.length/size)}
+      <button aria-label="Next files" disabled={(page+1)*size >= filtered.length}
+        onClick={() => setPage(page+1)}>›</button>
+    </div>}
+    {!filtered.length && <p>No matching files</p>}
+    {filtered.slice(page*size, (page+1)*size).map(f => (
+      <button title={f.path} key={f.path} className={f === file ? 'sel' : ''} onClick={() => go(f.path)}>
+        <FileCode2 size={15} /><span>{f.path}</span>
+      </button>
+    ))}
+  </>
+}
+
+function FilePicker({files, file, choose}) {
+  const [expanded, setExpanded] = useState(false)
+  const [query, setQuery] = useState('')
+  return <div className="file-picker" onKeyDown={e => {
+    if (e.key === 'Escape') setExpanded(false)
+  }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setExpanded(false) }}>
+    <button aria-label="Select file" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {file.path} ▾
+    </button>
+    {expanded && <div>
+      <label><Search size={16} /><input autoFocus placeholder="Find file by path" value={query}
+        onChange={e => setQuery(e.target.value)} /></label>
+      <FileList key={query} files={files} file={file} query={query}
+        go={p => { choose(p); setExpanded(false); setQuery('') }} />
+    </div>}
+  </div>
 }

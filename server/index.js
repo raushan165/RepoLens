@@ -1,3 +1,4 @@
+import { workspace, investigate } from './workspace.js'
 import express from 'express'
 import fs from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -148,7 +149,9 @@ async function engine(path, data) {
   return result.json()
 }
 async function create(name, files, url) {
-  const analysis = await engine('/analyze', { files })
+  const analysis = await engine('/analyze', { files, include_content: false })
+  const sources = new Map(files.map(f => [f.path, f.content]))
+  for (const file of analysis.files) file.content = sources.get(file.path)
   const repo = { id: randomUUID(), name, url, ...analysis, history: [] }
   await store.save(repo)
   return repo
@@ -182,9 +185,10 @@ app.get('/api/repos', async (req, res) =>
 )
 app.post('/api/repos', async (req, res) => {
   const { name, url, files } = req.body || {}
+  const send = repo => res.json(req.query.compact === '1' ? workspace(repo) : repo)
   if (url) {
     const repo = githubName(url)
-    res.json(
+    send(
       await create(
         repo,
         await githubFiles(repo, GITHUB_TOKEN || req.account?.token),
@@ -192,7 +196,7 @@ app.post('/api/repos', async (req, res) => {
       ),
     )
   } else {
-    res.json(
+    send(
       await create(
         String(name || 'Local folder')
           .trim()
@@ -207,7 +211,17 @@ app.param('id', async (req, res, next, id) => {
     fail('Repository not found.', 404)
   next()
 })
-app.get('/api/repos/:id', (req, res) => res.json(req.repo))
+app.get('/api/repos/:id', (req, res) => res.json(req.query.compact === '1' ? workspace(req.repo) : req.repo))
+app.get('/api/repos/:id/source', (req, res) => {
+  const file = req.repo.files.find(f => f.path === req.query.path)
+  if (!file) fail('Selected file not found.', 404)
+  res.json({ content: file.content })
+})
+app.post('/api/repos/:id/investigate', (req, res) => {
+  const q = req.body?.query
+  if (typeof q !== 'string' || q.length > 20000) fail('Enter up to 20,000 characters.')
+  res.json(investigate(req.repo.files, q))
+})
 let updates = Promise.resolve()
 function update(fn) {
   const task = updates.then(fn)
@@ -241,8 +255,8 @@ app.post('/api/repos/:id/ask', async (req, res) => {
   await update(async () => {
     const current = await store.read(req.repo.id)
     if (!current) fail('Repository removed.', 404)
-    current.history = [...current.history, { question, filePath, ...answer }].slice(-50)
-    await store.save(current)
+    const history = [...current.history, { question, filePath, ...answer }].slice(-50)
+    await store.save({ ...current, history })
   })
   res.json(answer)
 })

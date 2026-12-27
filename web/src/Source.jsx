@@ -20,18 +20,8 @@ export default function Source({ file, line }) {
   const host = useRef(),
     editor = useRef()
   useEffect(() => {
-    const lang =
-      {
-        js: 'javascript',
-        jsx: 'javascript',
-        mjs: 'javascript',
-        ts: 'typescript',
-        tsx: 'typescript',
-        py: 'python',
-      }[file.path.split('.').pop()] || file.language.toLowerCase()
     const instance = (editor.current = monaco.editor.create(host.current, {
-      value: file.content,
-      language: lang,
+      model: null,
       theme: 'lens',
       automaticLayout: true,
       minimap: { enabled: false },
@@ -44,13 +34,29 @@ export default function Source({ file, line }) {
       scrollBeyondLastLine: false,
       renderLineHighlight: 'all',
     }))
+    return () => instance.dispose()
+  }, [])
+  useEffect(() => {
+    if (!file) return
+    const lang =
+      {
+        js: 'javascript',
+        jsx: 'javascript',
+        mjs: 'javascript',
+        ts: 'typescript',
+        tsx: 'typescript',
+        py: 'python',
+      }[file.path.split('.').pop()] || file.language.toLowerCase()
+    const instance = editor.current
+    const model = monaco.editor.createModel(file.content, lang)
+    instance.setModel(model)
     return () => {
-      const model = instance.getModel()
-      instance.dispose()
-      model?.dispose()
+      instance.setModel(null)
+      model.dispose()
     }
   }, [file])
   useEffect(() => {
+    if (!file) return
     const ed = editor.current,
       n = Math.min(ed.getModel().getLineCount(), Math.max(1, Number(line) || 1))
     ed.setPosition({ lineNumber: n, column: 1 })

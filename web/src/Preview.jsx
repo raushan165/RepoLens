@@ -1,3 +1,4 @@
+import useSource from './useSource'
 import React from 'react'
 import { CodeXml, X } from 'lucide-react'
 
@@ -202,6 +203,16 @@ export default function Preview({
   outgoing,
   chat,
 }) {
+  const {source, error} = useSource(repo.id, file)
+  const description = React.useMemo(() => source && describe(repo, source), [repo, source])
+  const counts = React.useMemo(() => {
+    const names = new Map()
+    for (const f of repo.files) {
+      const name = f.path.split('/').pop()
+      names.set(name, (names.get(name) || 0) + 1)
+    }
+    return names
+  }, [repo.files])
   return (
     <aside className="preview" aria-label="Selected file">
       <div className="file-info">
@@ -211,7 +222,7 @@ export default function Preview({
           <X size={18} />
         </button>
       </div>
-      <p>{describe(repo, file)}</p>
+      <p>{error || description || 'Loading summary…'}</p>
       {[
         [incoming, 'Used by', 'up'],
         [outgoing, 'Uses', 'down'],
@@ -222,9 +233,7 @@ export default function Preview({
               <b>{label}</b>
               {[...paths].map((p) => (
                 <button key={p} title={p} onClick={() => pick(p)}>
-                  {repo.files.filter(
-                    (f) => f.path.split('/').pop() === p.split('/').pop(),
-                  ).length > 1
+                  {counts.get(p.split('/').pop()) > 1
                     ? p
                     : p.split('/').pop()}
                 </button>

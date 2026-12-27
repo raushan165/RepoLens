@@ -22,6 +22,13 @@ router.get('/orders/:id', save)""",
         self.assertEqual(response.status_code, 200)
         self.repo = response.json()
 
+    def test_compact_analysis(self):
+        files = [{"path": f["path"], "content": f["content"]} for f in self.repo["files"]]
+        result = self.client.post("/analyze", json={"files": files, "include_content": False}).json()
+        self.assertEqual(result["edges"], self.repo["edges"])
+        self.assertEqual(result["files"], [{k: v for k, v in f.items() if k != "content"}
+                                           for f in self.repo["files"]])
+
     def test_graph(self):
         es = {(e["source"], e["target"]) for e in self.repo["edges"]}
         self.assertIn(("src/pay.tsx", "orders.ts"), es)

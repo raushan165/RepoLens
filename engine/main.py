@@ -44,6 +44,7 @@ class Source(BaseModel):
 
 class Project(BaseModel):
     files: list[Source]
+    include_content: bool = True
 
 
 class Question(BaseModel):
@@ -114,7 +115,9 @@ def analyze(data: Project):
         ext = paths.splitext(file)[1].lower()
         language, grammar = LANGUAGES.get(ext, (EXTRA.get(ext, "Text"), None))
         symbols = []
-        output.append(dict(path=file, content=content, language=language, symbols=symbols))
+        output.append(dict(path=file, language=language, symbols=symbols))
+        if data.include_content:
+            output[-1]["content"] = content
         if not grammar:
             continue
         tree = Parser(grammar).parse(content.encode("utf8", errors="replace"))
@@ -204,17 +207,19 @@ def retrieve(repo, question, focus=None):
         graph.add_edge(edge["source"], edge["target"], **edge)
     terms = words(question)
     matches = {}
-    lines = {}
     for path, file in by_path.items():
-        lines[path] = file["content"].splitlines() or [""]
         best = (0, -1)
-        for i, line in enumerate(lines[path], 1):
+        for i, line in enumerate(file["content"].splitlines(), 1):
             candidate = (len(words(line[:1000]) & terms), -i)
             best = max(best, candidate)
+            if best[0] == len(terms):
+                break
         for symbol in file["symbols"]:
             best = max(best, (2 * len(words(symbol["name"]) & terms), -symbol["line"]))
         matches[path] = (best[0] + 3 * len(words(path) & terms), -best[1])
     ranked = sorted(by_path, key=lambda p: (matches[p][0], graph.in_degree(p) == 0, graph.degree(p)), reverse=True)
+    # Only the reranker shortlist and selected snippets need indexed lines.
+    lines = {p: by_path[p]["content"].splitlines() or [""] for p in ranked[:20]}
     related = semantic.rank(question, ranked, matches, lines)
     if related:
         def priority(p):
@@ -247,6 +252,8 @@ def retrieve(repo, question, focus=None):
     paragraphs, refs, snippets = [], [], []
     for i, p in enumerate(selected):
         f = by_path[p]
+        if p not in lines:
+            lines[p] = f["content"].splitlines() or [""]
         line = matches[p][1]
         descriptions = []
         routes = [r for r in repo["routes"] if r["file"] == p]

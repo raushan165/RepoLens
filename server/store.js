@@ -27,9 +27,16 @@ export async function initStore(uri) {
     }
   }
   await fs.mkdir('data', { recursive: true, mode: 0o700 })
-  const read = async (id) => {
+  // The local server is the sole writer. Keep only one active snapshot.
+  const names = new Map()
+  let active
+  const read = async (id, activate = true) => {
+    if (active?.id === id) return active
     try {
-      return JSON.parse(await fs.readFile('data/' + id + '.json', 'utf8'))
+      const repo = JSON.parse(await fs.readFile('data/' + id + '.json', 'utf8'))
+      names.set(id, repo.name)
+      if (activate) active = repo
+      return repo
     } catch (e) {
       if (e.code !== 'ENOENT') throw e
     }
@@ -40,8 +47,9 @@ export async function initStore(uri) {
       const result = []
       for (const f of await fs.readdir('data'))
         if (/^[0-9a-f-]{36}\.json$/.test(f)) {
-          const r = await read(f.slice(0, -5))
-          if (r) result.push({ id: r.id, name: r.name })
+          const id = f.slice(0, -5)
+          if (!names.has(id)) await read(id, false)
+          if (names.has(id)) result.push({ id, name: names.get(id) })
         }
       return result
     },
@@ -49,7 +57,13 @@ export async function initStore(uri) {
       const tmp = 'data/' + randomUUID() + '.tmp'
       await fs.writeFile(tmp, JSON.stringify(r), { mode: 0o600 })
       await fs.rename(tmp, 'data/' + r.id + '.json')
+      names.set(r.id, r.name)
+      active = r
     },
-    remove: (id) => fs.rm('data/' + id + '.json', { force: true }),
+    remove: async id => {
+      await fs.rm('data/' + id + '.json', { force: true })
+      names.delete(id)
+      if (active?.id === id) active = undefined
+    },
   }
 }
