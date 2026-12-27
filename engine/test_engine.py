@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import patch
 from fastapi.testclient import TestClient
-from main import app
+from main import app, retrieve
+import httpx
 
 class Contracts(unittest.TestCase):
     def setUp(self):
@@ -29,10 +30,44 @@ router.get('/orders/:id', save)""",
         self.assertEqual(self.repo["files"][5]["symbols"][0]["line"], 3)
 
     @patch.dict("os.environ", {"GEMINI_API_KEY":""})
-    def test_impact(self):
-        data = self.client.post("/ask",json=dict(repo=self.repo,question="What does changing model.ts impact?")).json()
+    def test_file_focus(self):
+        for question in ("Explain Pay", "What depends on this file?"):
+            _, refs, _ = retrieve(self.repo, question, "core/util.py")
+            self.assertEqual(refs[0]["path"], "core/util.py")
+        self.assertIn("core/web.py", [r["path"] for r in refs])
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY":""})
+    @patch("main.httpx.post")
+    def test_gemini_only(self, post):
+        body = dict(repo=self.repo, question="What does changing model.ts impact?")
+        self.assertEqual(self.client.post("/ask", json=body).status_code, 409)
+        post.assert_not_called()
+        headers = {"x-session-key": "test"}
+        post.return_value.status_code = 200
+        post.return_value.raise_for_status.return_value.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": "Example"}]}}]}
+        data = self.client.post("/ask", json=body, headers=headers).json()
+        self.assertEqual(data["mode"], "gemini")
+        self.assertEqual(data["answer"], "Example")
         self.assertIn("src/pay.tsx", [ref["path"] for ref in data["refs"]])
-        self.assertEqual(data["mode"], "local")
+        post.return_value.status_code = 429
+        self.assertEqual(self.client.post("/ask", json=body, headers=headers).status_code, 429)
+        post.return_value.status_code = 200
+        body.update(question="How is this working? Write 4-5 lines about the code in the file.",
+                    filePath="core/util.py")
+        for payload, expected in [({"candidates": []}, 502),
+                                  ({"promptFeedback": {"blockReason": "SAFETY"}}, 422),
+                                  ({"candidates": [{"finishReason": "SAFETY"}]}, 422)]:
+            post.return_value.raise_for_status.return_value.json.return_value = payload
+            response = self.client.post("/ask", json=body, headers=headers)
+            self.assertEqual(response.status_code, expected)
+            self.assertTrue(response.json()["detail"])
+        post.side_effect = httpx.ReadTimeout("offline")
+        self.assertEqual(self.client.post("/ask", json=body, headers=headers).status_code, 504)
+        post.side_effect = httpx.ConnectError("offline")
+        response = self.client.post("/ask", json=body, headers=headers)
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn("answer", response.json())
 
 if __name__ == "__main__":
     unittest.main()

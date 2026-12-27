@@ -13,7 +13,7 @@ On macOS or Linux, use the same prerequisites and run `python3 start.py` from th
 
 ## Try it
 
-* Select a graph node to see its summary, incoming and outgoing dependencies. Choose **View source** and use **Back** to restore your graph selection and zoom.
+* Click anywhere on the Architecture map to expand it. Select a file to open its summary, dependencies and chat in the right panel. Choose **View source** and use **Back** to restore your graph selection and zoom.
 * Ask **How does checkout work?** and open a cited line. Use the symbol selector below the editor to jump to a definition.
 * In **Impact analysis**, choose server/models/Order.js. Trace its dependents back to the checkout screen.
 * In **Investigate**, paste `at checkout (server/services/checkout.js:6:51)` to jump to the matching source.
@@ -25,8 +25,8 @@ Copy .env.example to .env in the project root. Uncomment the settings you need, 
 
 | Setting | Purpose |
 | --- | --- |
-| GEMINI_API_KEY | Enable generated answers. Questions, relevant paths, static links and source excerpts go to Gemini. Without a key, chat returns local keyword and graph analysis. |
-| GEMINI_MODEL | Choose a generation model available to your key if the default is unavailable. A failed request falls back to local analysis. |
+| GEMINI_API_KEY | Enable generated answers. Questions, relevant paths, static links and source excerpts go to Gemini. Chat requires Gemini. Enter a session key in Settings or use this variable for automatic connection. |
+| GEMINI_MODEL | Choose a generation model available to your key if the default is unavailable. Failed requests show an error without saving a reply. |
 | GEMINI_EMBEDDINGS=true | With a key, also send the query and excerpts from up to 20 candidate files, up to 1,500 characters each, for semantic ranking. Optional GEMINI_EMBEDDING_MODEL selects the embedding model. Vectors are cached in memory. |
 | GITHUB_TOKEN | Optional server-side token for approved repositories. Use read-only access limited to the projects you want to import. |
 | GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET | Link a GitHub profile via Settings. Set the OAuth callback to http://127.0.0.1:3210/auth/github/callback. Profile sign-in alone does not grant private repository access. |
@@ -36,7 +36,7 @@ Copy .env.example to .env in the project root. Uncomment the settings you need, 
 
 This is a single-user localhost application. GitHub linking does not isolate users or protect stored projects from other local users. Do not expose the services publicly. By default, snapshots and the latest 50 chat turns per project are stored in plain JSON under server/data. Remove sensitive code before import. File exclusions cannot detect every secret. Imported code is read as text and never executed by the analyzer.
 
-The parser supports JavaScript, JSX, TypeScript, TSX and Python. Other included text files are searchable. The graph resolves file imports and some literal HTTP requests and routes. Dynamic calls, aliases, framework conventions and generated code can produce missing or incorrect links. Impact analysis estimates which files to inspect. Investigate looks up stack frames or error text. Verify suggested causes with tests. Local chat handles each question independently. Documentation is generated from the static index.
+The parser supports JavaScript, JSX, TypeScript, TSX and Python. Other included text files are searchable. The graph resolves file imports and some literal HTTP requests and routes. Dynamic calls, aliases, framework conventions and generated code can produce missing or incorrect links. Impact analysis estimates which files to inspect. Investigate looks up stack frames or error text. Verify suggested causes with tests. Gemini handles each message independently. Older local replies remain stored but are hidden from chat. Documentation is generated from the static index.
 
 Import limits are 500 eligible files, 4 MiB of source, 256 KiB per file and 32 MiB compressed for GitHub downloads. Choose a smaller source folder if needed. GitHub requests may be rate limited.
 

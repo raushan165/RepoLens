@@ -93,13 +93,45 @@ app.post('/auth/logout', (req, res) => {
   res.clearCookie('rlsid').json({ ok: true })
 })
 
+let sessionKey = ''
+app.post('/api/gemini', async (req, res) => {
+  if (!req.is('application/json')) fail('JSON required.', 415)
+  // Google verifies the credential. Allow dotted authorization keys and future formats.
+  const key = typeof req.body?.key === 'string' ? req.body.key.trim() : ''
+  if (!/^[\x21-\x7e]{1,4096}$/.test(key))
+    fail('Paste only the Gemini key, without spaces or line breaks.')
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(ANALYSIS_URL))
+    fail('Session keys require a local analysis service.')
+  const model = process.env.GEMINI_MODEL || 'gemini-flash-latest'
+  const result = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model), {
+    headers: { 'x-goog-api-key': key }, redirect: 'error', signal: AbortSignal.timeout(15000),
+  }).catch(() => fail('Could not reach Gemini. Try again.', 502))
+  if (result.status === 429) fail('Gemini quota reached. Try later.', 429)
+  if (result.status === 404) fail('Gemini model unavailable. Check GEMINI_MODEL.', 502)
+  if ([400, 401, 403].includes(result.status))
+    fail('Google rejected the request. Check your key and Gemini API permissions.', 403)
+  if (!result.ok) fail('Gemini verification unavailable. Try again later.', 502)
+  sessionKey = key
+  res.sendStatus(204)
+})
+app.delete('/api/gemini', (req, res) => {
+  sessionKey = ''
+  res.sendStatus(204)
+})
 async function engine(path, data) {
   const result = await fetch(ANALYSIS_URL + path, {
     method: 'POST',
     body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json',
+      ...(path === '/ask' && sessionKey ? { 'x-session-key': sessionKey } : {}),
+    },
+    redirect: 'error',
     signal: AbortSignal.timeout(120000),
   })
+  if (!result.ok && path === '/ask') {
+    const error = await result.json().catch(() => ({}))
+    fail(typeof error.detail === 'string' ? error.detail : 'Gemini request failed.', result.status)
+  }
   if (!result.ok)
     fail(
       'Analysis failed. Try a smaller source folder and check the Python console.',
@@ -132,7 +164,8 @@ async function seed() {
 app.get('/api/repos', async (req, res) =>
   res.json({
     repos: await store.list(),
-    gemini: Boolean(GEMINI_API_KEY),
+    gemini: Boolean(sessionKey || GEMINI_API_KEY),
+    sessionKeyActive: Boolean(sessionKey),
     user: req.account?.user || null,
     githubOAuth,
   }),
@@ -180,6 +213,9 @@ app.delete('/api/repos/:id', async (req, res) => {
 })
 app.post('/api/repos/:id/ask', async (req, res) => {
   const question = req.body?.question
+  const filePath = req.body?.filePath
+  if (filePath !== undefined && !req.repo.files.some(f => f.path === filePath))
+    fail('Selected file not found.', 400)
   if (
     typeof question !== 'string' ||
     !question.trim() ||
@@ -189,11 +225,13 @@ app.post('/api/repos/:id/ask', async (req, res) => {
   const answer = await engine('/ask', {
     repo: { ...req.repo, history: req.repo.history.slice(-4) },
     question,
+    filePath,
   })
+  if (answer.mode !== 'gemini') fail('Restart the analysis service to enable Gemini chat.', 502)
   await update(async () => {
     const current = await store.read(req.repo.id)
     if (!current) fail('Repository removed.', 404)
-    current.history = [...current.history, { question, ...answer }].slice(-50)
+    current.history = [...current.history, { question, filePath, ...answer }].slice(-50)
     await store.save(current)
   })
   res.json(answer)

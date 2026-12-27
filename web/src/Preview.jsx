@@ -120,12 +120,14 @@ export default function Preview({
   pick,
   incoming,
   outgoing,
+  chat,
 }) {
   return (
-    <div className="preview" aria-live="polite">
+    <aside className="preview" aria-label="Selected file">
+      <div className="file-info">
       <div className="between">
         <strong>{file.path}</strong>
-        <button aria-label="Clear selection" onClick={() => pick()}>
+        <button title="Close file panel" aria-label="Close file panel" onClick={() => pick()}>
           <X size={18} />
         </button>
       </div>
@@ -160,6 +162,8 @@ export default function Preview({
         <CodeXml size={16} />
         View source
       </button>
-    </div>
+      </div>
+      {chat}
+    </aside>
   )
 }

@@ -106,22 +106,15 @@ function FileCard({ data: { path, vertical } }) {
   )
 }
 const types = { file: FileCard }
-function MapView({ repo, open, full = false, path, pick, viewport }) {
+function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, gemini }) {
   const file = repo.files.find((f) => f.path === path)
   const { incoming, outgoing } = links(repo, path)
-  const panel = useRef()
-  useEffect(() => {
-    if (path && !viewport.current)
-      panel.current?.scrollIntoView({ block: 'nearest' })
-  }, [])
+  const flow = useRef(null)
+  const canvas = useRef(null)
   const selectFile = (p) => {
-    if (!full && p && !nodes.some((n) => n.data.path === p))
+    if (!full && p)
       return open('graph', p)
     pick(p)
-    if (p)
-      requestAnimationFrame(() =>
-        panel.current?.scrollIntoView({ block: 'nearest' }),
-      )
   }
   const [width, resize] = state(window.innerWidth)
   useEffect(() => {
@@ -170,9 +163,33 @@ function MapView({ repo, open, full = false, path, pick, viewport }) {
       })),
     ]
   }, [repo.id, full, vertical])
+  useEffect(() => {
+    if (!file || !canvas.current) return
+    const frame = requestAnimationFrame(() => {
+      const graph = flow.current
+      const node = nodes.find(n => n.data.path === path)
+      if (!graph || !node || !canvas.current) return
+      const { x, y, zoom } = graph.getViewport()
+      const cx = node.position.x + 89
+      const cy = node.position.y + 30
+      const { clientWidth: w, clientHeight: h } = canvas.current
+      // Keep a selected node visible when the details pane takes some graph space.
+      if (Math.abs(cx * zoom + x - w / 2) + 89 * zoom > w / 2 ||
+          Math.abs(cy * zoom + y - h / 2) + 30 * zoom > h / 2)
+        graph.setCenter(cx, cy, { zoom })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [path, nodes])
   const pathsById = new Map(nodes.map((n) => [n.id, n.data.path]))
   return (
-    <section className="panel overflow-hidden">
+    <section
+      className={'panel graph-panel overflow-hidden' + (full ? '' : ' map-preview') + (file ? ' inspecting' : '')}
+      onClickCapture={full ? undefined : event => {
+        // File nodes expand with a selection. Keep the attribution link and Expand button independent.
+        if (!event.target.closest('a, button, .react-flow__node'))
+          open('graph', path)
+      }}
+    >
       <div className="between p-4">
         <h2>
           <Network /> {full ? 'Dependency graph' : 'Architecture map'}
@@ -183,12 +200,11 @@ function MapView({ repo, open, full = false, path, pick, viewport }) {
           </button>
         )}
       </div>
-      <div
-        className="map"
-        style={{ height: full ? 'max(440px,calc(100dvh - 286px))' : 370 }}
-      >
+      <div className={'graph-workspace' + (full ? ' expanded' : '')}>
+      <div ref={canvas} className="map">
         <ReactFlow
           key={repo.id + full + width}
+          onInit={instance => { flow.current = instance }}
           nodes={
             !file
               ? nodes
@@ -228,7 +244,12 @@ function MapView({ repo, open, full = false, path, pick, viewport }) {
           onMoveEnd={(_, v) => {
             viewport.current = v
           }}
-          onPaneClick={() => pick()}
+          onPaneClick={full ? () => pick() : undefined}
+          panOnDrag={full}
+          zoomOnScroll={full}
+          zoomOnDoubleClick={full}
+          zoomOnPinch={full}
+          preventScrolling={full}
           fitViewOptions={{ padding: '22px' }}
           minZoom={0.03}
           maxZoom={2}
@@ -238,44 +259,52 @@ function MapView({ repo, open, full = false, path, pick, viewport }) {
           onNodeClick={(_, n) => selectFile(n.data.path)}
         >
           <Background color="#294256" gap={21} />
-          <Controls showInteractive={false} orientation="horizontal" />
+          {full && <Controls showInteractive={false} orientation="horizontal" />}
         </ReactFlow>
       </div>
-      <div ref={panel}>
-        {file ? (
+      {file && (
           <Preview
+            key={file.path}
             {...{ repo, file, open, incoming, outgoing }}
+            chat={<FileChat {...{ repo, file, open, ask, busy, gemini }} />}
             pick={selectFile}
           />
-        ) : (
-          <div className="text-xs px-4 py-3 text-[var(--muted)]">
-            {nodes.length} of {repo.files.length} files · Select a file to see
-            its summary and connections
-          </div>
-        )}
+      )}
       </div>
+      {!file && (
+          <div className="text-xs px-4 py-3 text-[var(--muted)]">
+            {nodes.length} of {repo.files.length} files · {full
+              ? 'Select a file to see its summary and connections'
+              : 'Click to expand the map or select a file to inspect it'}
+          </div>
+      )}
     </section>
   )
+}
+function ConnectGemini({ open }) {
+  return <button className="btn primary" onClick={() => open('settings')}>
+    <Sparkles size={16} /> Connect Gemini
+  </button>
 }
 function Ask({ repo, open, ask, busy, gemini }) {
   const [value, set] = state('')
   return (
     <div className="ask">
+      {!gemini ? <ConnectGemini open={open} /> : <>
       <h2>
         <Sparkles /> Ask RepoLens
       </h2>
       <p className="text-sm my-3">
         {gemini
           ? 'Questions and matching code are sent to Gemini.'
-          : 'Search locally with file and line references.'}
+          : null}
       </p>
       <form
         className="composer"
         onSubmit={(e) => {
           e.preventDefault()
           if (value.trim()) {
-            ask(value)
-            set('')
+            ask(value, undefined, () => set(''))
           }
         }}
       >
@@ -320,6 +349,7 @@ function Ask({ repo, open, ask, busy, gemini }) {
           <ArrowUpRight size={16} />
         </button>
       ))}
+      </>}
     </div>
   )
 }
@@ -389,7 +419,79 @@ function Dashboard(p) {
     </>
   )
 }
+function Turn({ question, answer, refs, mode, open, filePath }) {
+  return (
+    <div className="turn">
+      {filePath && <small className="text-[var(--cyan)]">{filePath}</small>}
+      <h2>{question}</h2>
+      <small className="label">
+        Gemini
+      </small>
+      <Markdown
+        skipHtml
+        components={{
+          img: () => null,
+          a: ({ children }) => <span>{children}</span>,
+        }}
+      >
+        {answer}
+      </Markdown>
+      {refs?.map(({ path, line }, j) => (
+        <button
+          key={j}
+          className="btn mt-2 mr-2 !text-xs"
+          onClick={() => open('code', path, line)}
+        >
+          <CornerDownRight />
+          {path} L{line}
+        </button>
+      ))}
+    </div>
+  )
+}
+function FileChat({ repo, file, open, ask, busy, gemini }) {
+  const [value, set] = state('')
+  const log = useRef(null)
+  const [failure, setFailure] = state('')
+  const [pending, setPending] = state(false)
+  const turns = repo.history.filter(t => t.mode === 'gemini' && t.filePath === file.path)
+  useEffect(() => {
+    if (!log.current) return
+    if (failure || pending) log.current.scrollTop = log.current.scrollHeight
+    else if (log.current.lastElementChild)
+      log.current.scrollTop = log.current.lastElementChild.offsetTop
+  }, [turns.at(-1), failure, pending])
+  return (
+    <section className="file-chat" aria-label="File chat">
+          <h2><Sparkles size={16} color="var(--cyan)" /> RepoLens AI</h2>
+          <div ref={log} className="file-messages" role="log">
+            <div className="welcome">Hi! How can I help you with <strong>{file.path.split('/').pop()}</strong>?</div>
+            {turns.map((turn, i) => <Turn key={i} {...turn} open={open} />)}
+            {pending && <div role="status" className="py-3 text-cyan-200">Waiting for Gemini…</div>}
+            {failure && <div role="alert" className="rounded-lg bg-rose-400/10 p-3 text-rose-200">
+              {failure} Your question is still below.
+            </div>}
+          </div>
+          {gemini && <small>Gemini receives your question and relevant code.</small>}
+          {!gemini ? <ConnectGemini open={open} /> : <form className="flex gap-2" onSubmit={e => {
+            e.preventDefault()
+            if (!value.trim() || busy || pending) return
+            setFailure('')
+            setPending(true)
+            ask(value.trim(), file.path, () => set(''), setFailure)
+              .finally(() => setPending(false))
+          }}>
+            <input aria-label="Question about selected file" maxLength={6000}
+              className="min-w-0 flex-1 rounded-lg border border-white/20 bg-black/20 px-3 py-2"
+              placeholder="Ask about this file…" value={value}
+              disabled={!!busy || pending} onChange={e => { set(e.target.value); setFailure('') }} />
+            <button className="btn" disabled={!!busy || !value.trim()}>{pending ? 'Working…' : failure ? 'Retry' : 'Send'}</button>
+          </form>}
+    </section>
+  )
+}
 function Chat(p) {
+  const messages = p.repo.history.filter(t => t.mode === 'gemini')
   const ref = useRef()
   useEffect(() => {
     ref.current.scrollTop = ref.current.scrollHeight
@@ -397,35 +499,11 @@ function Chat(p) {
   return (
     <div className="dash">
       <section className="panel p-5 overflow-auto max-h-[68vh]" ref={ref}>
-        {!p.repo.history.length && !p.busy && (
-          <p>Start a conversation about {p.repo.name}.</p>
+        {!messages.length && !p.busy && (
+          <p>{p.gemini ? 'Start a conversation about ' + p.repo.name : 'Connect Gemini in Settings to start chatting.'}</p>
         )}
-        {p.repo.history.map(({ question, answer, refs, mode }, i) => (
-          <div key={i} className="turn">
-            <h2>{question}</h2>
-            <small className="label">
-              {mode === 'gemini' ? 'Gemini' : 'Local analysis'}
-            </small>
-            <Markdown
-              skipHtml
-              components={{
-                img: () => null,
-                a: ({ children }) => <span>{children}</span>,
-              }}
-            >
-              {answer}
-            </Markdown>
-            {refs?.map(({ path, line }, j) => (
-              <button
-                key={j}
-                className="btn mt-2 mr-2 !text-xs"
-                onClick={() => p.open('code', path, line)}
-              >
-                <CornerDownRight />
-                {path} L{line}
-              </button>
-            ))}
-          </div>
+        {messages.map((turn, i) => (
+          <Turn key={i} {...turn} open={p.open} />
         ))}
         {p.busy && <p>{p.busy}…</p>}
       </section>
@@ -497,14 +575,14 @@ function App() {
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [])
-  async function run(task, note = 'Loading repository') {
+  async function run(task, note = 'Loading repository', onError = warn) {
     if (busy) return
     warn('')
     wait(note)
     try {
       await task()
     } catch (err) {
-      warn(err.message)
+      onError(err.message || 'Request failed. Please retry.')
     } finally {
       wait('')
     }
@@ -540,12 +618,17 @@ function App() {
       )
       await load(r.id, r)
     }, 'Analyzing repository')
-  const ask = (question) =>
+  const ask = (question, filePath, onSuccess, onError) =>
     run(async () => {
-      open('chat')
-      const answer = await api('/api/repos/' + repo.id + '/ask', { question })
-      select({ ...repo, history: [...repo.history, { question, ...answer }] })
-    }, 'Searching repository')
+      const answer = await api('/api/repos/' + repo.id + '/ask', { question, filePath })
+      if (answer.mode !== 'gemini' || !answer.answer?.trim())
+        throw Error('Gemini returned no text. Please retry.')
+      select(current => current?.id === repo.id
+        ? { ...current, history: [...current.history, { question, filePath, ...answer }].slice(-50) }
+        : current)
+      if (!filePath) open('chat')
+      onSuccess?.()
+    }, 'Waiting for Gemini', onError)
   const props = {
     repo,
     open,
@@ -633,7 +716,7 @@ function App() {
           <div className="flex items-center gap-5">
             <span className="crumb text-xs flex items-center gap-2">
               <i className="rounded-full bg-emerald-400 w-2 h-2" />
-              {info.gemini ? 'Gemini enabled' : 'Local mode'}
+              {info.gemini ? 'Gemini enabled' : 'Gemini disconnected'}
             </span>
             <button
               className="btn primary"
@@ -718,12 +801,33 @@ function App() {
                       enable sign-in. You can still import public projects.
                     </p>
                   )}
-                  <h2>Repository chat</h2>
-                  <p>
-                    {info.gemini
-                      ? 'Gemini is enabled. Each question and selected code snippets can leave this computer. Remove GEMINI_API_KEY and restart to use local search.'
-                      : 'Local search is active. Set GEMINI_API_KEY in your environment and restart to enable Gemini answers.'}
-                  </p>
+                  <h2>Gemini chat</h2>
+                  <p>{info.gemini ? 'Gemini enabled. ' : ''}Gemini receives your questions and relevant code excerpts.
+                    A key entered here stays in server memory until you disconnect or stop RepoLens.</p>
+                  <form className="flex flex-wrap items-center gap-3" onSubmit={e => {
+                    e.preventDefault()
+                    const input = e.currentTarget.elements.namedItem('apiKey')
+                    const key = input.value.trim()
+                    input.value = ''
+                    run(async () => {
+                      await api('/api/gemini', { key })
+                      meta(await api('/api/repos'))
+                    }, 'Verifying Gemini access')
+                  }}>
+                    <input type="password" name="apiKey" autoComplete="off" required
+                      className="min-w-0 rounded-lg border border-white/20 bg-black/20 px-3 py-2"
+                      aria-label="Gemini API key" placeholder="Gemini API key" />
+                    <button className="btn primary" disabled={!!busy}>
+                      {info.sessionKeyActive ? 'Replace key' : 'Connect Gemini'}
+                    </button>
+                    {info.sessionKeyActive && <button type="button" className="btn" disabled={!!busy}
+                      onClick={() => run(async () => {
+                        await api('/api/gemini', undefined, 'DELETE')
+                        meta(await api('/api/repos'))
+                      }, 'Removing session key')}>Remove session key</button>}
+                    <a className="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get API key</a>
+                  </form>
+                  <p className="text-xs">For automatic connection at startup, set GEMINI_API_KEY in .env. A session key overrides that setting.</p>
                   {repo && (
                     <>
                       <h2>{repo.name}</h2>

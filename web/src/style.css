@@ -390,10 +390,106 @@ p,
     height: 26px;
   }
 }
+.graph-panel {
+  container-type: inline-size;
+}
+.graph-workspace {
+  position: relative;
+  display: flex;
+  height: 370px;
+}
+.graph-workspace.expanded {
+  height: max(480px, calc(100dvh - 270px));
+}
+.inspecting .graph-workspace {
+  height: max(510px, calc(100dvh - 205px));
+}
+.map-preview,
+.map-preview .react-flow__pane,
+.map-preview .react-flow__node {
+  cursor: pointer;
+}
+.map-preview:hover,
+.map-preview:focus-within {
+  border-color: #438795;
+}
+.graph-workspace .map {
+  flex: 1;
+  min-width: 0;
+}
 .preview {
-  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: clamp(350px, 32cqw, 440px);
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+.file-info {
+  max-height: 52%;
+  overflow: auto;
+  padding: 16px 18px;
+}
+.file-info .between {
+  align-items: flex-start;
+}
+.file-info .neighbors button {
+  max-width: 100%;
+  text-align: left;
+}
+.file-chat {
+  border-top: 1px solid var(--line);
+  padding: 14px 18px 16px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+  background: #0c1625;
+}
+.file-chat small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.file-messages {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.file-messages .welcome {
+  background: #17283d;
+  border-radius: 4px 14px 14px;
+  padding: 12px 14px;
+  margin: 0 12px 10px 0;
+  line-height: 1.55;
+}
+.file-chat .btn {
+  justify-content: center;
+  margin: 0;
+}
+.file-chat form .btn {
+  color: var(--cyan);
+}
+.file-chat input:focus {
+  outline: 1px solid var(--cyan);
+}
+.file-chat .turn .btn {
+  margin-top: 6px;
+  max-width: 100%;
+  text-align: left;
+}
+@container (max-width: 710px) {
+  .graph-workspace .preview {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 365px);
+    z-index: 12;
+    box-shadow: -10px 0 30px #040a1466;
+  }
 }
 .preview strong {
   color: var(--cyan);
@@ -403,7 +499,7 @@ p,
   margin: 8px 0;
   color: #c2d2e5;
 }
-.preview .primary {
+.file-info .primary {
   margin-top: 13px;
 }
 .neighbors {
