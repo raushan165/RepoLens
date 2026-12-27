@@ -542,6 +542,7 @@ function App() {
   const viewport = useRef(null)
   const session = useRef(0)
   const stack = useRef([])
+  const removal = useRef(null)
   const restore = (target) => {
     viewport.current = target.zoom || null
     go(target)
@@ -612,6 +613,16 @@ function App() {
     document.addEventListener('keydown', esc)
     return () => document.removeEventListener('keydown', esc)
   }, [])
+  const removeRepository = () => {
+    if (!repo || busy) return
+    removal.current.close()
+    toggle(false)
+    run(async () => {
+      await api('/api/repos/' + repo.id, undefined, 'DELETE')
+      localStorage.removeItem('lastRepo')
+      await load()
+    }, 'Removing repository')
+  }
   const add = (data) =>
     run(async () => {
       const r = await api(
@@ -661,6 +672,25 @@ function App() {
   )
   return (
     <div className="shell">
+      {repo && (
+        <dialog ref={removal} className="remove-dialog" aria-labelledby="remove-title"
+          aria-describedby="remove-description">
+          <h2 id="remove-title"><Trash2 size={18} /> Remove repository?</h2>
+          <p id="remove-description">
+            This permanently removes the saved copy of <strong>{repo.name}</strong> and
+            its chat history from RepoLens. Your GitHub repository and original files stay unchanged.
+          </p>
+          {info.repos.length === 1 && (
+            <p>RepoLens will open a fresh copy of the example project.</p>
+          )}
+          <div className="flex justify-end gap-3">
+            <button className="btn" onClick={() => removal.current.close()}>Cancel</button>
+            <button className="btn confirm-remove" disabled={!!busy} onClick={removeRepository}>
+              Remove
+            </button>
+          </div>
+        </dialog>
+      )}
       {menu && <div className="veil" onClick={() => toggle(false)} />}
       <aside className={'rail ' + (menu ? 'shown' : '')}>
         <div className="brand">
@@ -684,6 +714,15 @@ function App() {
             ))}
           </select>
         </div>
+        {repo && (
+          <button
+            className="remove-repo"
+            disabled={!!busy}
+            onClick={() => removal.current.showModal()}
+          >
+            <Trash2 size={14} /> Remove repository
+          </button>
+        )}
         {Object.entries(nav).map(([key, [Icon, label]]) => (
           <React.Fragment key={key}>
             {(key === 'overview' || key === 'chat') && (
@@ -853,22 +892,10 @@ function App() {
                       <button
                         className="btn text-rose-300"
                         disabled={!!busy}
-                        onClick={() =>
-                          confirm(
-                            'Delete this local index and chat history?',
-                          ) &&
-                          run(async () => {
-                            await api(
-                              '/api/repos/' + repo.id,
-                              undefined,
-                              'DELETE',
-                            )
-                            await load()
-                          })
-                        }
+                        onClick={() => removal.current.showModal()}
                       >
                         <Trash2 />
-                        Delete local index
+                        Remove repository
                       </button>
                     </>
                   )}

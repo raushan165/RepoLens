@@ -81,6 +81,51 @@ h2,
   position: relative;
   margin-top: 15px;
 }
+.remove-repo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-top: 4px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.remove-repo:hover,
+.remove-repo:focus-visible {
+  color: #fda4af;
+  background: #fb718513;
+}
+.remove-dialog {
+  margin: auto;
+  width: min(430px, 92vw);
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: inherit;
+}
+.remove-dialog::backdrop {
+  background: #030814bf;
+}
+.remove-dialog p {
+  color: #bac9db;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 16px 0;
+}
+.remove-dialog strong {
+  color: white;
+}
+.remove-dialog .confirm-remove {
+  color: white;
+  background: #be2447;
+  border-color: #da4060;
+}
+.remove-dialog .confirm-remove:hover {
+  background: #da3055;
+}
 .pick svg,
 .suggest svg,
 .file-card svg {
