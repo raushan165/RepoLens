@@ -2,6 +2,8 @@
 import os
 import json
 import time
+import random
+from email.utils import parsedate_to_datetime
 if __package__:
     from . import semantic
 else:
@@ -300,13 +302,43 @@ def ask(data: Question, x_session_key: str | None = Header(default=None)):
               "Cite path:line for claims about this repository and flag uncertainty.\nQuestion: " + data.question
               + (f"\nSelected file: {data.filePath}" if data.filePath else "")
               + "\nStatic links:\n" + context + "\n" + "\n\n".join(snippets))
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"
+    deadline = time.monotonic() + 180
+    for attempt in range(3):
+        try:
+            return gemini_reply(url, key, prompt, refs, deadline)
+        except TemporaryFailure as failure:
+            delay = max(failure.retry_after, 2 ** attempt + random.uniform(0, 0.5))
+            if attempt == 2 or delay > 20 or time.monotonic() + delay + 5 >= deadline:
+                message = "Gemini is still unavailable. Please try again in a minute."
+                if failure.retry_after > 20:
+                    message = f"Gemini is busy. Try again in {int(failure.retry_after) + 1} seconds."
+                raise HTTPException(503, message) from None
+            time.sleep(delay)
+
+
+class TemporaryFailure(Exception):
+    def __init__(self, retry_after=None):
+        self.retry_after = 0
+        if not isinstance(retry_after, str):
+            return
+        try:
+            if retry_after.isdecimal():
+                self.retry_after = int(retry_after)
+            else:
+                self.retry_after = max(0, parsedate_to_datetime(retry_after).timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError, OSError):
+            pass
+
+
+def gemini_reply(url, key, prompt, refs, deadline):
+    # Each attempt buffers its own text. Never append to a partial reply.
+    remaining = max(1, deadline - time.monotonic())
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"
-        deadline = time.monotonic() + 180
         # The read timeout applies to gaps between incoming chunks.
         with httpx.stream("POST", url, params={"alt": "sse"},
                           headers={"x-goog-api-key": key, "Accept": "text/event-stream"},
-                          timeout=httpx.Timeout(120, connect=15),
+                          timeout=httpx.Timeout(min(120, remaining), connect=min(15, remaining)),
                           json={"contents": [{"parts": [{"text": prompt}]}]}) as result:
             if result.status_code in (400, 401, 403):
                 raise HTTPException(403, "Gemini rejected the request. Check the API key and permissions in Settings.")
@@ -314,8 +346,8 @@ def ask(data: Question, x_session_key: str | None = Header(default=None)):
                 raise HTTPException(429, "Gemini quota reached. Try again later.")
             if result.status_code == 404:
                 raise HTTPException(502, "Gemini model unavailable. Check GEMINI_MODEL.")
-            if result.status_code >= 500:
-                raise HTTPException(503, "Gemini is temporarily unavailable. Try again shortly.")
+            if result.status_code in (500, 502, 503, 504):
+                raise TemporaryFailure(result.headers.get("retry-after"))
             result.raise_for_status()
             chunks = []
             for line in result.iter_lines():
@@ -328,6 +360,11 @@ def ask(data: Question, x_session_key: str | None = Header(default=None)):
                     continue
                 payload = json.loads(event)
                 if payload.get("error"):
+                    error = payload["error"]
+                    if error.get("code") in (500, 502, 503, 504) or error.get("status") in (
+                        "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED"
+                    ):
+                        raise TemporaryFailure()
                     raise HTTPException(502, "Gemini interrupted the reply. Please retry.")
                 if payload.get("promptFeedback", {}).get("blockReason"):
                     raise HTTPException(422, "Gemini blocked this prompt. Try rephrasing the question.")

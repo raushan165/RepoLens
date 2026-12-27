@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 from main import app, retrieve
 import httpx
@@ -92,6 +92,47 @@ router.get('/orders/:id', save)""",
         response = self.client.post("/ask", json=body, headers=headers)
         self.assertEqual(response.status_code, 502)
         self.assertNotIn("answer", response.json())
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": ""})
+    @patch("main.time.sleep")
+    @patch("main.httpx.stream")
+    def test_temporary_failure(self, stream, sleep):
+        def response(code, events=(), headers=None):
+            ctx = MagicMock()
+            result = ctx.__enter__.return_value
+            result.status_code = code
+            result.headers = headers or {}
+            result.iter_lines.return_value = ["data: " + json.dumps(event) for event in events]
+            return ctx
+
+        def send():
+            return self.client.post("/ask", json=dict(repo=self.repo, question="Explain Pay"),
+                                    headers={"x-session-key": "test"})
+
+        def text(value, finish=None):
+            return {"candidates": [{"content": {"parts": [{"text": value}]}, "finishReason": finish}]}
+
+        stream.side_effect = [
+            response(503, headers={"retry-after": "4"}),
+            response(200, [text("partial"), {"error": {"code": 503}}]),
+            response(200, [text("complete", "STOP")]),
+        ]
+        result = send().json()
+        self.assertEqual(result["answer"], "complete")
+        self.assertEqual(result["mode"], "gemini")
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(sleep.call_args_list[0].args[0], 4)
+
+        stream.side_effect = [response(502), response(500), response(504)]
+        self.assertEqual(send().status_code, 503)
+        self.assertEqual(stream.call_count, 6)
+        self.assertEqual(sleep.call_count, 4)
+
+        stream.side_effect = [response(503, headers={"retry-after": "90"}), response(403), response(429)]
+        for status in (503, 403, 429):
+            self.assertEqual(send().status_code, status)
+        self.assertEqual(sleep.call_count, 4)
+
 
 if __name__ == "__main__":
     unittest.main()
