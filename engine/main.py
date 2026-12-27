@@ -1,5 +1,7 @@
 """Local, static repository index and question answering. Never imports user code."""
 import os
+import json
+import time
 if __package__:
     from . import semantic
 else:
@@ -299,27 +301,54 @@ def ask(data: Question, x_session_key: str | None = Header(default=None)):
               + (f"\nSelected file: {data.filePath}" if data.filePath else "")
               + "\nStatic links:\n" + context + "\n" + "\n\n".join(snippets))
     try:
-        result = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                            headers={"x-goog-api-key": key}, timeout=httpx.Timeout(75, connect=10),
-                            json={"contents": [{"parts": [{"text": prompt}]}]})
-        if result.status_code in (400, 401, 403):
-            raise HTTPException(403, "Gemini rejected the request. Check the API key and permissions in Settings.")
-        if result.status_code == 429:
-            raise HTTPException(429, "Gemini quota reached. Try again later.")
-        if result.status_code == 404:
-            raise HTTPException(502, "Gemini model unavailable. Check GEMINI_MODEL.")
-        if result.status_code >= 500:
-            raise HTTPException(503, "Gemini is temporarily unavailable. Try again shortly.")
-        payload = result.raise_for_status().json()
-        if payload.get("promptFeedback", {}).get("blockReason"):
-            raise HTTPException(422, "Gemini blocked this prompt. Try rephrasing the question.")
-        candidate = payload["candidates"][0]
-        if candidate.get("finishReason") in ("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT"):
-            raise HTTPException(422, "Gemini withheld this reply. Try a different question.")
-        parts = candidate["content"]["parts"]
-        reply = "\n".join(p["text"] for p in parts if p.get("text") and not p.get("thought"))
-        if reply.strip():
-            return dict(answer=reply, refs=refs, mode="gemini")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"
+        deadline = time.monotonic() + 180
+        # The read timeout applies to gaps between incoming chunks.
+        with httpx.stream("POST", url, params={"alt": "sse"},
+                          headers={"x-goog-api-key": key, "Accept": "text/event-stream"},
+                          timeout=httpx.Timeout(120, connect=15),
+                          json={"contents": [{"parts": [{"text": prompt}]}]}) as result:
+            if result.status_code in (400, 401, 403):
+                raise HTTPException(403, "Gemini rejected the request. Check the API key and permissions in Settings.")
+            if result.status_code == 429:
+                raise HTTPException(429, "Gemini quota reached. Try again later.")
+            if result.status_code == 404:
+                raise HTTPException(502, "Gemini model unavailable. Check GEMINI_MODEL.")
+            if result.status_code >= 500:
+                raise HTTPException(503, "Gemini is temporarily unavailable. Try again shortly.")
+            result.raise_for_status()
+            chunks = []
+            for line in result.iter_lines():
+                if time.monotonic() > deadline:
+                    raise HTTPException(504, "Gemini took over three minutes. Try a more specific question.")
+                if not line.startswith("data:"):
+                    continue
+                event = line[5:].strip()
+                if not event or event == "[DONE]":
+                    continue
+                payload = json.loads(event)
+                if payload.get("error"):
+                    raise HTTPException(502, "Gemini interrupted the reply. Please retry.")
+                if payload.get("promptFeedback", {}).get("blockReason"):
+                    raise HTTPException(422, "Gemini blocked this prompt. Try rephrasing the question.")
+                candidates = payload.get("candidates")
+                if not candidates:
+                    continue
+                candidate = candidates[0]
+                finish = candidate.get("finishReason")
+                if finish in ("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT"):
+                    raise HTTPException(422, "Gemini withheld this reply. Try a different question.")
+                for part in candidate.get("content", {}).get("parts", []):
+                    if part.get("text") and not part.get("thought"):
+                        chunks.append(part["text"])
+                if finish == "STOP" and "".join(chunks).strip():
+                    return dict(answer="".join(chunks), refs=refs, mode="gemini")
+                if finish == "MAX_TOKENS":
+                    raise HTTPException(502, "Gemini hit its response limit. Ask for a shorter answer.")
+            if chunks:
+                raise HTTPException(502, "The Gemini connection closed mid-reply. Please retry.")
+    except httpx.ConnectTimeout:
+        raise HTTPException(504, "Connection to Gemini timed out. Check your network and retry.")
     except httpx.TimeoutException:
         raise HTTPException(504, "Gemini took too long to respond. Please retry.")
     except httpx.RequestError:

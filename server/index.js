@@ -126,7 +126,11 @@ async function engine(path, data) {
       ...(path === '/ask' && sessionKey ? { 'x-session-key': sessionKey } : {}),
     },
     redirect: 'error',
-    signal: AbortSignal.timeout(120000),
+    signal: AbortSignal.timeout(path === '/ask' ? 240000 : 120000),
+  }).catch(error => {
+    if (path === '/ask' && error.name === 'TimeoutError')
+      fail('The analysis service timed out while waiting for Gemini. Please retry.', 504)
+    throw error
   })
   if (!result.ok && path === '/ask') {
     const error = await result.json().catch(() => ({}))

@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 from fastapi.testclient import TestClient
@@ -48,31 +49,43 @@ router.get('/orders/:id', save)""",
         self.assertIn("core/web.py", [r["path"] for r in refs])
 
     @patch.dict("os.environ", {"GEMINI_API_KEY":""})
-    @patch("main.httpx.post")
+    @patch("main.httpx.stream")
     def test_gemini_only(self, post):
         body = dict(repo=self.repo, question="What does changing model.ts impact?")
         self.assertEqual(self.client.post("/ask", json=body).status_code, 409)
         post.assert_not_called()
         headers = {"x-session-key": "test"}
-        post.return_value.status_code = 200
-        post.return_value.raise_for_status.return_value.json.return_value = {
-            "candidates": [{"content": {"parts": [{"text": "Example"}]}}]}
+        stream = post.return_value.__enter__.return_value
+        stream.status_code = 200
+        stream.iter_lines.return_value = [
+            ": keep-alive", "",
+            'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"Ex"}]}}]}',
+            'data: {"candidates":[{"content":{"parts":[{"text":"ample"}]}}]}',
+            'data: {"candidates":[{"finishReason":"STOP"}]}',
+        ]
         data = self.client.post("/ask", json=body, headers=headers).json()
+        self.assertIn(":streamGenerateContent", post.call_args.args[1])
+        self.assertEqual(post.call_args.kwargs["params"], {"alt": "sse"})
+        self.assertGreater(post.call_args.kwargs["timeout"].read, 75)
         self.assertEqual(data["mode"], "gemini")
         self.assertEqual(data["answer"], "Example")
         self.assertIn("src/pay.tsx", [ref["path"] for ref in data["refs"]])
-        post.return_value.status_code = 429
+        stream.status_code = 429
         self.assertEqual(self.client.post("/ask", json=body, headers=headers).status_code, 429)
-        post.return_value.status_code = 200
+        stream.status_code = 200
         body.update(question="How is this working? Write 4-5 lines about the code in the file.",
                     filePath="core/util.py")
         for payload, expected in [({"candidates": []}, 502),
                                   ({"promptFeedback": {"blockReason": "SAFETY"}}, 422),
                                   ({"candidates": [{"finishReason": "SAFETY"}]}, 422)]:
-            post.return_value.raise_for_status.return_value.json.return_value = payload
+            stream.iter_lines.return_value = ["data: " + json.dumps(payload)]
             response = self.client.post("/ask", json=body, headers=headers)
             self.assertEqual(response.status_code, expected)
             self.assertTrue(response.json()["detail"])
+        stream.iter_lines.return_value = ['data: {"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}']
+        interrupted = self.client.post("/ask", json=body, headers=headers)
+        self.assertEqual(interrupted.status_code, 502)
+        self.assertNotIn("answer", interrupted.json())
         post.side_effect = httpx.ReadTimeout("offline")
         self.assertEqual(self.client.post("/ask", json=body, headers=headers).status_code, 504)
         post.side_effect = httpx.ConnectError("offline")
