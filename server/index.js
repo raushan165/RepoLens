@@ -1,7 +1,7 @@
 import express from 'express'
 import fs from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { clean, fail, githubName, githubFiles } from './import.js'
+import { clean, fail, githubName, githubFiles, importMiB, fileKiB, sizeError } from './import.js'
 import { initStore } from './store.js'
 
 const {
@@ -35,6 +35,10 @@ app.use((req, res, next) => {
   })
   next()
 })
+app.use(express.json({
+  limit: importMiB * 1024 * 1024,
+  type: req => req.method === 'POST' && req.path === '/api/repos' && req.is('application/json'),
+}))
 app.use(express.json({ limit: '12mb' }))
 app.use(express.static('../web/dist'))
 
@@ -126,7 +130,7 @@ async function engine(path, data) {
       ...(path === '/ask' && sessionKey ? { 'x-session-key': sessionKey } : {}),
     },
     redirect: 'error',
-    signal: AbortSignal.timeout(path === '/ask' ? 240000 : 120000),
+    signal: AbortSignal.timeout(path === '/ask' ? 240000 : 600000),
   }).catch(error => {
     if (path === '/ask' && error.name === 'TimeoutError')
       fail('The analysis service timed out while waiting for Gemini. Please retry.', 504)
@@ -168,6 +172,8 @@ async function seed() {
 app.get('/api/repos', async (req, res) =>
   res.json({
     repos: await store.list(),
+    fileKiB,
+    importMiB,
     gemini: Boolean(sessionKey || GEMINI_API_KEY),
     sessionKeyActive: Boolean(sessionKey),
     user: req.account?.user || null,
@@ -250,7 +256,7 @@ app.use((err, req, res, next) => {
       error:
         err.publicMessage ||
         (status === 413
-          ? 'Folder too large. Select a smaller folder.'
+          ? sizeError
           : status === 400
             ? 'Invalid input.'
             : 'Request failed. Check your network, storage and analysis service.'),

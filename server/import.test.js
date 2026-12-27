@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { githubName, clean } from './import.js'
+import { githubName, clean, fileKiB } from './import.js'
 test('only accepts GitHub slug or canonical URL', () => {
   assert.equal(
     githubName('https://github.com/example/work.git/'),
@@ -26,14 +26,11 @@ test('exclude generated, oversized, hidden and sensitive files', () => {
     'tmp/../x.js',
     'app.py',
   ].map((path) => ({ path, content: 'hello' }))
-  inputs.push({ path: 'huge.js', content: 'x'.repeat(270000) })
+  inputs.push({ path: 'huge.js', content: 'x'.repeat(fileKiB * 1024 + 1) })
   assert.deepEqual(clean(inputs), [{ path: 'app.py', content: 'hello' }])
-  assert.throws(() =>
-    clean(
-      Array.from({ length: 501 }, (_, i) => ({
-        path: i + '.js',
-        content: 'code',
-      })),
-    ),
-  )
+})
+test('keeps more than 500 eligible files and over 4 MiB of source', () => {
+  const content = 'x'.repeat(8192)
+  const files = Array.from({ length: 600 }, (_, i) => ({ path: i + '.js', content }))
+  assert.equal(clean(files).length, files.length)
 })

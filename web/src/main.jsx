@@ -158,7 +158,7 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
         ...repo.files.map((f) => f.path),
       ]),
     ]
-    const selected = paths.slice(0, full ? 500 : 10)
+    const selected = full ? paths : paths.slice(0, 10)
     const ids = new Map(selected.map((p, i) => [p, 'n' + i]))
     selected.forEach((p) => g.setNode(ids.get(p), { width: 178, height: 60 }))
     for (const { source: s, target: t } of repo.edges)
@@ -536,17 +536,16 @@ function Chat(p) {
     </div>
   )
 }
-async function folder(list) {
+async function folder(list, { fileKiB, importMiB }) {
   const files = [],
     name = list[0].webkitRelativePath.split('/')[0]
   let size = 0
   for (const f of list) {
     const path = f.webkitRelativePath.slice(name.length + 1)
-    if (!eligible(path) || f.size > 262144) continue
-    if ((size += f.size) > 4194304 || files.length >= 500)
-      throw Error(
-        'Try a smaller subfolder with at most 500 files and 4 MiB of source.',
-      )
+    if (!eligible(path) || f.size > fileKiB * 1024) continue
+    size += f.size
+    if (size > importMiB * 1024 * 1024)
+      throw Error('Increase REPOLENS_IMPORT_MIB in .env above ' + importMiB + ' and restart RepoLens.')
     files.push({ path, content: await f.text() })
   }
   return { name, files }
@@ -977,12 +976,12 @@ function App() {
                 onChange={(e) => {
                   let list = Array.from(e.target.files)
                   e.target.value = ''
-                  if (list.length) add(() => folder(list))
+                  if (list.length) add(() => folder(list, info))
                 }}
               />
             </label>
             <p className="text-sm">
-              Up to 500 files, 256 KiB each and 4 MiB total. Remove sensitive
+              Files over {info.fileKiB} KiB are skipped. Remove sensitive
               data before importing.{' '}
               {info.gemini &&
                 'Questions and matching code may be sent to Gemini.'}
