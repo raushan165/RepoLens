@@ -118,7 +118,7 @@ const sizeKey = 'repolens.graph.chatWidth'
 export function GraphPanel({ children }) {
   const panel = React.useRef(null)
   const drag = React.useRef(null)
-  const [available, setAvailable] = React.useState(0)
+  const [available, setAvailable] = React.useState(null)
   const [preferred, setPreferred] = React.useState(() => {
     const saved = Number(localStorage.getItem(sizeKey))
     return Number.isFinite(saved) && saved > 0 ? saved : null
@@ -133,7 +133,7 @@ export function GraphPanel({ children }) {
   }, [])
 
   // On phones the panel floats above the graph instead of squeezing it.
-  const overlay = available <= 560
+  const overlay = available !== null && available <= 560
   const max = Math.max(0, available - (overlay ? 0 : 210))
   const min = Math.min(260, max)
   const clamp = n => Math.round(Math.max(min, Math.min(n, max)))
@@ -147,7 +147,7 @@ export function GraphPanel({ children }) {
   const sizeAt = x => clamp(drag.current.width + drag.current.x - x)
 
   return (
-    <div ref={panel} className={'graph-side' + (overlay ? ' floating' : '')} style={{ width }}>
+    <div ref={panel} className={'graph-side' + (overlay ? ' floating' : '')} style={{ width: available === null ? (preferred ?? 'clamp(350px, 32cqw, 440px)') : width }}>
       <div
         className="graph-divider"
         role="separator"

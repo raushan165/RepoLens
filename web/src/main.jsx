@@ -113,19 +113,37 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
     [repo.edges, path],
   )
   const flow = useRef(null)
+  const fitOnOpen = useRef(!viewport.current)
   const canvas = useRef(null)
   const selectFile = (p) => {
     if (!full && p)
       return open('graph', p)
     pick(p)
   }
-  const [width, resize] = state(window.innerWidth)
+  const [vertical, setVertical] = state(!full || window.innerWidth < 850)
   useEffect(() => {
-    const onResize = () => resize(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-  const vertical = !full || width < 850
+    const pane = canvas.current
+    let frame
+    let lastWidth = pane.clientWidth
+    let lastHeight = pane.clientHeight
+    const observer = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = pane
+      if (!clientWidth || !clientHeight) return
+      if (clientWidth === lastWidth && clientHeight === lastHeight) return
+      lastWidth = clientWidth
+      lastHeight = clientHeight
+      setVertical(!full || window.innerWidth < 850)
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        flow.current?.fitView({ padding: '22px', duration: 0 })
+      })
+    })
+    observer.observe(pane)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [full])
   const [nodes, edges] = React.useMemo(() => {
     const g = new dagre.graphlib.Graph()
       .setGraph({
@@ -206,8 +224,14 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
       <div className={'graph-workspace' + (full ? ' expanded' : '')}>
       <div ref={canvas} className="map">
         <ReactFlow
-          key={repo.id + full + width}
-          onInit={instance => { flow.current = instance }}
+          key={repo.id + full}
+          onInit={instance => {
+            flow.current = instance
+            // The side panel measures itself during mount, after the first graph layout.
+            if (fitOnOpen.current) requestAnimationFrame(() => {
+              if (canvas.current) instance.fitView({ padding: '22px', duration: 0 })
+            })
+          }}
           nodes={
             !file
               ? nodes
@@ -246,7 +270,7 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
           zoomOnPinch={full}
           preventScrolling={full}
           fitViewOptions={{ padding: '22px' }}
-          minZoom={0.03}
+          minZoom={0.001}
           maxZoom={2}
           colorMode="dark"
           nodesConnectable={false}
