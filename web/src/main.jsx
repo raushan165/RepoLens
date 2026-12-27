@@ -945,47 +945,56 @@ function App() {
                 <X />
               </button>
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                add({ url: e.target.url.value })
-              }}
-            >
-              <input
-                autoFocus
-                required
-                name="url"
-                aria-label="GitHub URL"
-                className="w-full border border-[var(--line)] p-3 rounded-lg text-sm mb-3"
-                placeholder="https://github.com/owner/repository"
-              />
-              <button disabled={!!busy} className="btn primary w-full">
-                <GitFork />
-                Import from GitHub
-              </button>
-            </form>
-            <label className="btn w-full cursor-pointer">
-              <FolderOpen />
-              Choose local folder
-              <input
-                type="file"
-                className="sr-only"
-                multiple
-                webkitdirectory=""
-                disabled={!!busy}
-                onChange={(e) => {
-                  let list = Array.from(e.target.files)
-                  e.target.value = ''
-                  if (list.length) add(() => folder(list, info))
-                }}
-              />
-            </label>
-            <p className="text-sm">
-              Files over {info.fileKiB} KiB are skipped. Remove sensitive
-              data before importing.{' '}
-              {info.gemini &&
-                'Questions and matching code may be sent to Gemini.'}
-            </p>
+            {!info.fileKiB || !info.importMiB ? (
+              <p role="alert" className="text-sm text-amber-200">
+                This server is running an older version of RepoLens. Stop it, restart
+                RepoLens, then refresh this page to enable larger imports.
+              </p>
+            ) : (
+              <>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    add({ url: e.target.url.value })
+                  }}
+                >
+                  <input
+                    autoFocus
+                    required
+                    name="url"
+                    aria-label="GitHub URL"
+                    className="w-full border border-[var(--line)] p-3 rounded-lg text-sm mb-3"
+                    placeholder="https://github.com/owner/repository"
+                  />
+                  <button disabled={!!busy} className="btn primary w-full">
+                    <GitFork />
+                    Import from GitHub
+                  </button>
+                </form>
+                <label className="btn w-full cursor-pointer">
+                  <FolderOpen />
+                  Choose local folder
+                  <input
+                    type="file"
+                    className="sr-only"
+                    multiple
+                    webkitdirectory=""
+                    disabled={!!busy}
+                    onChange={(e) => {
+                      let list = Array.from(e.target.files)
+                      e.target.value = ''
+                      if (list.length) add(() => folder(list, info))
+                    }}
+                  />
+                </label>
+                <p className="text-sm">
+                  Files over {info.fileKiB} KiB are skipped. Remove sensitive
+                  data before importing.{' '}
+                  {info.gemini &&
+                    'Questions and matching code may be sent to Gemini.'}
+                </p>
+              </>
+            )}
             {busy && <p>{busy}…</p>}
             {message}
           </div>
