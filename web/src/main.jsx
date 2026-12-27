@@ -1,3 +1,5 @@
+import LargeMap, { FileFinder } from './LargeMap'
+import { largeLayout } from './largeLayout'
 import { traceFlow } from './traceFlow'
 import Preview, { GraphPanel, links } from './Preview'
 import { ArrowLeft } from 'lucide-react'
@@ -113,6 +115,12 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
     [repo.edges, path],
   )
   const flow = useRef(null)
+  const large = React.useMemo(() => full && (repo.files.length > 400 || repo.edges.length > 1200)
+    ? largeLayout(repo.files, repo.edges) : null, [full, repo.files, repo.edges])
+  const focusPoint = useRef(null)
+  React.useLayoutEffect(() => {
+    focusPoint.current = large?.byPath.get(path)
+  }, [large, path])
   const fitOnOpen = useRef(!viewport.current)
   const canvas = useRef(null)
   const selectFile = (p) => {
@@ -135,7 +143,11 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
       setVertical(!full || window.innerWidth < 850)
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        flow.current?.fitView({ padding: '22px', duration: 0 })
+        const point = focusPoint.current
+        if (point) {
+          const graph = flow.current
+          graph?.setCenter(point.x + 89, point.y + 30, { zoom: graph.getZoom() })
+        } else flow.current?.fitView({ padding: '22px', duration: 0 })
       })
     })
     observer.observe(pane)
@@ -145,6 +157,7 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
     }
   }, [full])
   const [nodes, edges] = React.useMemo(() => {
+    if (large) return [large.nodes, []]
     const g = new dagre.graphlib.Graph()
       .setGraph({
         rankdir: vertical ? 'TB' : 'LR',
@@ -183,13 +196,14 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
         markerEnd: { type: MarkerType.ArrowClosed, color: '#65b3ca' },
       })),
     ]
-  }, [repo.id, full, vertical])
+  }, [repo.id, full, vertical, large])
   useEffect(() => {
     if (!file || !canvas.current) return
     const frame = requestAnimationFrame(() => {
       const graph = flow.current
       const node = nodes.find(n => n.data.path === path)
       if (!graph || !node || !canvas.current) return
+      if (large) return graph.setCenter(node.position.x + 89, node.position.y + 30, {zoom: 1})
       const { x, y, zoom } = graph.getViewport()
       const cx = node.position.x + 89
       const cy = node.position.y + 30
@@ -201,7 +215,14 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
     })
     return () => cancelAnimationFrame(frame)
   }, [path, nodes])
-  const pathsById = new Map(nodes.map((n) => [n.id, n.data.path]))
+  const pathsById = React.useMemo(() => large ? null :
+    new Map(nodes.map(n => [n.id, n.data.path])), [nodes, large])
+  const jump = target => {
+    selectFile(target)
+    const point = large.byPath.get(target)
+    if (point && path === target)
+      flow.current?.setCenter(point.x + 89, point.y + 30, {zoom: 1})
+  }
   return (
     <section
       className={'panel graph-panel overflow-hidden' + (full ? '' : ' map-preview') + (file ? ' inspecting' : '')}
@@ -215,6 +236,7 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
         <h2>
           <Network /> {full ? 'Dependency graph' : 'Architecture map'}
         </h2>
+        {large && <FileFinder layout={large} select={jump} />}
         {!full && (
           <button className="link" onClick={() => open('graph', path)}>
             Expand <Maximize2 size={14} />
@@ -229,10 +251,12 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
             flow.current = instance
             // The side panel measures itself during mount, after the first graph layout.
             if (fitOnOpen.current) requestAnimationFrame(() => {
-              if (canvas.current) instance.fitView({ padding: '22px', duration: 0 })
+              const point = focusPoint.current
+              if (point) instance.setCenter(point.x + 89, point.y + 30, {zoom: 1})
+              else if (canvas.current) instance.fitView({ padding: '22px', duration: 0 })
             })
           }}
-          nodes={
+          nodes={large ? large.bounds :
             !file
               ? nodes
               : nodes.map((n) => ({
@@ -263,7 +287,14 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
           onMoveEnd={(_, v) => {
             viewport.current = v
           }}
-          onPaneClick={full ? () => pick() : undefined}
+          onPaneClick={full ? event => {
+            if (!large) return pick()
+            const point = flow.current.screenToFlowPosition({x:event.clientX, y:event.clientY})
+            const hit = nodes.find(({position:p}) => point.x >= p.x && point.x <= p.x+178 &&
+              point.y >= p.y && point.y <= p.y+60)
+            if (hit) jump(hit.data.path)
+            else pick()
+          } : undefined}
           panOnDrag={full}
           zoomOnScroll={full}
           zoomOnDoubleClick={full}
@@ -278,6 +309,7 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
           onNodeClick={(_, n) => selectFile(n.data.path)}
         >
           <Background color="#294256" gap={21} />
+          {large && <LargeMap layout={large} trace={trace} />}
           {full && <Controls showInteractive={false} orientation="horizontal" />}
         </ReactFlow>
       </div>
@@ -287,7 +319,7 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
             key={file.path}
             {...{ repo, file, open, incoming, outgoing }}
             chat={<FileChat {...{ repo, file, open, ask, busy, gemini }} />}
-            pick={selectFile}
+            pick={large ? jump : selectFile}
           />
         </GraphPanel>
       )}
