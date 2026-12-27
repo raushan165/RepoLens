@@ -113,7 +113,8 @@ function describe(repo, file) {
   const text = sentences.slice(0, 4).join(' ').replace(/^It /, 'This file ')
   return text.length > 460 ? text.slice(0, 457) + '…' : text
 }
-const sizeKey = 'repolens.graph.chatWidth'
+const sizeKey = 'repolens.graph.chatRatio'
+const defaultChatRatio = 0.3
 
 export function GraphPanel({ children }) {
   const panel = React.useRef(null)
@@ -121,8 +122,9 @@ export function GraphPanel({ children }) {
   const [available, setAvailable] = React.useState(null)
   const [preferred, setPreferred] = React.useState(() => {
     const saved = Number(localStorage.getItem(sizeKey))
-    return Number.isFinite(saved) && saved > 0 ? saved : null
+    return saved > 0 && saved < 1 ? saved : defaultChatRatio
   })
+  const [mobileWidth, setMobileWidth] = React.useState(null)
   React.useLayoutEffect(() => {
     const workspace = panel.current.parentElement
     const measure = () => setAvailable(workspace.clientWidth)
@@ -135,19 +137,23 @@ export function GraphPanel({ children }) {
   // On phones the panel floats above the graph instead of squeezing it.
   const overlay = available !== null && available <= 560
   const max = Math.max(0, available - (overlay ? 0 : 210))
-  const min = Math.min(260, max)
+  const min = Math.min(260, overlay ? max : Math.round(available * defaultChatRatio))
   const clamp = n => Math.round(Math.max(min, Math.min(n, max)))
-  const initial = overlay ? max : Math.max(350, Math.min(440, available * 0.32))
-  const width = clamp(preferred ?? initial)
+  const width = clamp(overlay ? (mobileWidth ?? max) : available * preferred)
+  const resize = n => {
+    if (overlay) setMobileWidth(n)
+    else setPreferred(n === null ? defaultChatRatio : n / available)
+  }
   const save = n => {
-    setPreferred(n)
+    resize(n)
+    if (overlay) return
     if (n === null) localStorage.removeItem(sizeKey)
-    else localStorage.setItem(sizeKey, String(n))
+    else localStorage.setItem(sizeKey, String(n / available))
   }
   const sizeAt = x => clamp(drag.current.width + drag.current.x - x)
 
   return (
-    <div ref={panel} className={'graph-side' + (overlay ? ' floating' : '')} style={{ width: available === null ? (preferred ?? 'clamp(350px, 32cqw, 440px)') : width }}>
+    <div ref={panel} className={'graph-side' + (overlay ? ' floating' : '')} style={{ width: available === null ? preferred * 100 + '%' : width }}>
       <div
         className="graph-divider"
         role="separator"
@@ -165,7 +171,7 @@ export function GraphPanel({ children }) {
           drag.current = { id: e.pointerId, x: e.clientX, width }
         }}
         onPointerMove={e => {
-          if (drag.current?.id === e.pointerId) setPreferred(sizeAt(e.clientX))
+          if (drag.current?.id === e.pointerId) resize(sizeAt(e.clientX))
         }}
         onPointerUp={e => {
           if (drag.current?.id !== e.pointerId) return
