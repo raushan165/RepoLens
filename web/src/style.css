@@ -647,35 +647,3 @@ p,
 .map .react-flow__node.dim:hover {
   opacity: 0.9;
 }
-
-.map-finder {
-  position: relative;
-  width: min(42%, 320px);
-  font-size: 13px;
-  z-index: 18;
-}
-.map-finder input, .map-finder > div {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px;
-  width: 100%;
-}
-.map-finder > div {
-  position: absolute;
-  right: 0;
-  width: min(420px, 80vw);
-  max-height: 40vh;
-  overflow: auto;
-}
-.map-finder button {
-  display: block;
-  text-align: left;
-  overflow-wrap: anywhere;
-  padding: 8px;
-  width: 100%;
-}
-.map-finder button:hover, .map-finder button:focus {
-  background: #173346;
-  color: var(--cyan);
-}
