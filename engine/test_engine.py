@@ -30,6 +30,17 @@ router.get('/orders/:id', save)""",
         self.assertEqual(self.repo["files"][5]["symbols"][0]["line"], 3)
 
     @patch.dict("os.environ", {"GEMINI_API_KEY":""})
+    def test_selected_file_review_context(self):
+        file = next(f for f in self.repo["files"] if f["path"] == "core/util.py")
+        file["content"] = "def total():\n" + "    # detail\n" * 50 + "    return 1"
+        _, _, snippets = retrieve(self.repo, "Review this code", file["path"])
+        self.assertIn("52     return 1", snippets[0])
+        file["content"] += "\n" + "a" * 50000
+        _, _, snippets = retrieve(self.repo, "Review this code", file["path"])
+        self.assertIn("[Partial file]", snippets[0])
+        self.assertLess(len(snippets[0]), 32100)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY":""})
     def test_file_focus(self):
         for question in ("Explain Pay", "What depends on this file?"):
             _, refs, _ = retrieve(self.repo, question, "core/util.py")

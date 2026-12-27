@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   Download,
   ArrowRight,
-  GitFork,
   Copy,
   Check,
 } from 'lucide-react'
@@ -86,13 +85,15 @@ function documentation(repo) {
     }),
   ].join('\n\n')
 }
-function Tools({ repo, view, path, line, open, page, go: update }) {
+function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
   const q = page.query || '',
     setQ = (query) => update({ ...page, query }),
     [copied, copy] = useState(false)
   const files = repo.files,
     file = files.find((f) => f.path === path) || files[0]
-  const go = (p, l = 1) => open('code', p, l)
+  const go = (p, l = 1) => view === 'code'
+    ? update({ ...page, path: p, line: l })
+    : open('code', p, l)
   const rows = useMemo(() => {
     if (!q.trim() || !['debug', 'search'].includes(view)) return []
     const matches = [],
@@ -165,7 +166,7 @@ function Tools({ repo, view, path, line, open, page, go: update }) {
       aria-label="Select file"
       value={file.path}
       onChange={(e) =>
-        open(view === 'code' ? 'graph' : view, e.target.value, 1)
+        view === 'code' ? go(e.target.value) : open(view, e.target.value, 1)
       }
     >
       {files.map((f) => (
@@ -193,24 +194,15 @@ function Tools({ repo, view, path, line, open, page, go: update }) {
                   title={f.path}
                   key={f.path}
                   className={f === file ? 'sel' : ''}
-                  onClick={() => open('graph', f.path)}
+                  onClick={() => go(f.path)}
                 >
                   <FileCode2 size={15} />
                   <span>{f.path}</span>
                 </button>
               ))}
           </aside>
-          <div style={{ minWidth: 0 }}>
-            <div className="rlbar">
-              {chooser}
-              <button
-                className="btn"
-                onClick={() => open('impact', file.path, 1)}
-              >
-                <GitFork size={15} />
-                Impact
-              </button>
-            </div>
+          <div className="source-column">
+            <div className="rlbar">{chooser}</div>
             <Suspense fallback={<p>Opening source…</p>}>
               <Source file={file} line={line} />
             </Suspense>
@@ -236,6 +228,7 @@ function Tools({ repo, view, path, line, open, page, go: update }) {
               )}
             </div>
           </div>
+          {renderChat(file)}
         </div>
       )}
       {['search', 'debug'].includes(view) && (

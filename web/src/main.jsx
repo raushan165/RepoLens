@@ -449,7 +449,7 @@ function Turn({ question, answer, refs, mode, open, filePath }) {
     </div>
   )
 }
-function FileChat({ repo, file, open, ask, busy, gemini }) {
+function FileChat({ repo, file, open, ask, busy, gemini, explorer = false }) {
   const [value, set] = state('')
   const log = useRef(null)
   const [failure, setFailure] = state('')
@@ -466,6 +466,9 @@ function FileChat({ repo, file, open, ask, busy, gemini }) {
           <h2><Sparkles size={16} color="var(--cyan)" /> RepoLens AI</h2>
           <div ref={log} className="file-messages" role="log">
             <div className="welcome">Hi! How can I help you with <strong>{file.path.split('/').pop()}</strong>?</div>
+            {explorer && !turns.length && (
+              <p>I can review the code, suggest fixes, or help you add a feature.</p>
+            )}
             {turns.map((turn, i) => <Turn key={i} {...turn} open={open} />)}
             {pending && <div role="status" className="py-3 text-cyan-200">Waiting for Gemini…</div>}
             {failure && <div role="alert" className="rounded-lg bg-rose-400/10 p-3 text-rose-200">
@@ -740,7 +743,7 @@ function App() {
         </header>
         <main className={isGraph ? 'architecture-page' : undefined}>
           {!modal && message}
-          {!modal && busy && !(isGraph && busy === 'Waiting for Gemini') && (
+          {!modal && busy && !((isGraph || view === 'code') && busy === 'Waiting for Gemini') && (
             <p className="mb-3 text-sm flex items-center gap-2">
               <LoaderCircle size={15} className="animate-spin" />
               {busy}…
@@ -809,7 +812,7 @@ function App() {
                     </p>
                   )}
                   <h2>Gemini chat</h2>
-                  <p>{info.gemini ? 'Gemini enabled. ' : ''}Gemini receives your questions and relevant code excerpts.
+                  <p>{info.gemini ? 'Gemini enabled. ' : ''}Gemini receives your questions, the selected file (or an excerpt for large files), and related code excerpts.
                     A key entered here stays in server memory until you disconnect or stop RepoLens.</p>
                   <form className="flex flex-wrap items-center gap-3" onSubmit={e => {
                     e.preventDefault()
@@ -871,7 +874,12 @@ function App() {
                   )}
                 </section>
               ) : (
-                <Tools {...props} />
+                <Tools
+                  {...props}
+                  renderChat={file => (
+                    <FileChat key={file.path} {...props} file={file} explorer />
+                  )}
+                />
               )}
             </>
           )}

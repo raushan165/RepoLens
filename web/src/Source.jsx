@@ -56,5 +56,5 @@ export default function Source({ file, line }) {
     ed.setPosition({ lineNumber: n, column: 1 })
     ed.revealLineInCenter(n, monaco.editor.ScrollType.Immediate)
   }, [file, line])
-  return <div style={{ height: 'max(340px,58vh)', width: '100%' }} ref={host} />
+  return <div className="source-editor" ref={host} />
 }

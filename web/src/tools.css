@@ -20,7 +20,7 @@
 .rltools label:focus-within {
   border-color: var(--cyan);
 }
-.rltools input {
+.rltools label input {
   width: 100%;
   min-width: 0;
   outline: none;
@@ -95,13 +95,14 @@
 }
 .rl-editor {
   display: grid;
-  grid-template-columns: clamp(205px, 22vw, 320px) minmax(0, 1fr);
+  grid-template-columns: clamp(180px, 15vw, 255px) minmax(0, 1fr) clamp(300px, 24vw, 410px);
+  height: max(500px, calc(100dvh - 198px));
   overflow: hidden;
 }
 .rl-editor aside {
   padding: 12px;
   border-right: 1px solid var(--line);
-  max-height: calc(58vh + 138px);
+  min-height: 0;
   overflow: auto;
 }
 .rl-editor aside button {
@@ -145,11 +146,48 @@
   flex-wrap: wrap;
   padding-top: 0;
 }
-@media (max-width: 960px) {
+.source-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.source-column > .rlbar:first-child select {
+  width: 100%;
+}
+.source-column .rlbar {
+  flex-wrap: wrap;
+}
+.source-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.rl-editor .file-chat {
+  border-left: 1px solid var(--line);
+  border-top: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rl-editor .welcome strong {
+  color: var(--cyan);
+}
+@media (max-width: 1190px) {
   .rl-editor {
-    display: block;
+    grid-template-columns: minmax(0, 1fr) 300px;
   }
   .rl-editor aside {
     display: none;
+  }
+}
+@media (max-width: 760px) {
+  .rl-editor {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max(390px, 58dvh) max(320px, 42dvh);
+    height: auto;
+  }
+  .rl-editor .file-chat {
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }
