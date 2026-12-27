@@ -1,3 +1,4 @@
+import { traceFlow } from './traceFlow'
 import Preview, { links } from './Preview'
 import { ArrowLeft } from 'lucide-react'
 import React, { useState as state, useEffect, useRef } from 'react'
@@ -107,6 +108,10 @@ const types = { file: FileCard }
 function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, gemini }) {
   const file = repo.files.find((f) => f.path === path)
   const { incoming, outgoing } = links(repo, path)
+  const trace = React.useMemo(
+    () => path ? traceFlow(repo.edges, path) : null,
+    [repo.edges, path],
+  )
   const flow = useRef(null)
   const canvas = useRef(null)
   const selectFile = (p) => {
@@ -208,14 +213,7 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
               ? nodes
               : nodes.map((n) => ({
                   ...n,
-                  className:
-                    n.data.path === path
-                      ? 'focus'
-                      : incoming.has(n.data.path)
-                        ? 'up'
-                        : outgoing.has(n.data.path)
-                          ? 'down'
-                          : 'dim',
+                  className: trace.node(n.data.path),
                 }))
           }
           edges={
@@ -224,8 +222,7 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
               : edges.map((e) => {
                   const from = pathsById.get(e.source)
                   const to = pathsById.get(e.target)
-                  const color =
-                    from === path ? '#66e4b4' : to === path ? '#c4a6ff' : null
+                  const color = trace.edge(from, to)
                   return color
                     ? {
                         ...e,
