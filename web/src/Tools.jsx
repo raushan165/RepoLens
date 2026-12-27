@@ -95,57 +95,47 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
     ? update({ ...page, path: p, line: l })
     : open('code', p, l)
   const rows = useMemo(() => {
-    if (!q.trim() || !['debug', 'search'].includes(view)) return []
+    if (!q.trim() || view !== 'debug') return []
     const matches = [],
       query = q.trim().toLowerCase()
-    if (view === 'debug') {
-      for (const frame of q.split('\n')) {
-        const clean = frame.replaceAll('\\', '/')
-        const hit =
-          files
-            .filter(
-              (f) =>
-                clean.includes(f.path + ':') ||
-                clean.includes('"' + f.path + '"'),
-            )
-            .sort((a, b) => b.path.length - a.path.length)[0] ||
-          files.find(
+    for (const frame of q.split('\n')) {
+      const clean = frame.replaceAll('\\', '/')
+      const hit =
+        files
+          .filter(
             (f) =>
-              clean.includes(f.path.split('/').pop() + ':') ||
-              clean.includes(f.path.split('/').pop() + '"'),
+              clean.includes(f.path + ':') ||
+              clean.includes('"' + f.path + '"'),
           )
-        if (hit) {
-          const n =
-            Number(
-              clean
-                .split(hit.path.split('/').pop())
-                .pop()
-                .match(/^(?::|", line )(\d+)/)?.[1],
-            ) || 1
-          matches.push({
-            path: hit.path,
-            line: n,
-            text: hit.content.split('\n')[n - 1] || frame,
-          })
-        }
+          .sort((a, b) => b.path.length - a.path.length)[0] ||
+        files.find(
+          (f) =>
+            clean.includes(f.path.split('/').pop() + ':') ||
+            clean.includes(f.path.split('/').pop() + '"'),
+        )
+      if (hit) {
+        const n =
+          Number(
+            clean
+              .split(hit.path.split('/').pop())
+              .pop()
+              .match(/^(?::|", line )(\d+)/)?.[1],
+          ) || 1
+        matches.push({
+          path: hit.path,
+          line: n,
+          text: hit.content.split('\n')[n - 1] || frame,
+        })
       }
-      if (matches.length) return matches
     }
-    const needles =
-      view === 'debug'
-        ? query
-            .split(/\n/)[0]
-            .split(/:\s+/)
-            .pop()
-            .split(/\s+at\s+/)
-            .slice(0, 1)
-        : [query]
+    if (matches.length) return matches
+    const needle = query.split(/\n/)[0].split(/:\s+/).pop().split(/\s+at\s+/)[0]
     for (const f of files) {
       if (f.path.toLowerCase().includes(query))
         matches.push({ path: f.path, line: 1, text: 'File name' })
       const lines = f.content.split('\n')
       for (let i = 0; i < lines.length; i++) {
-        if (needles.some((k) => k && lines[i].toLowerCase().includes(k)))
+        if (needle && lines[i].toLowerCase().includes(needle))
           matches.push({ path: f.path, line: i + 1, text: lines[i] })
         if (matches.length >= 200) return matches
       }
@@ -231,55 +221,28 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
           {renderChat(file)}
         </div>
       )}
-      {['search', 'debug'].includes(view) && (
+      {view === 'debug' && (
         <div className="panel rlbox">
-          {view === 'search' ? (
-            <label>
-              <Search size={18} />
-              <input
-                autoFocus
-                placeholder="Search file names, functions or source text…"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </label>
-          ) : (
-            <>
-              <p>
-                Paste a stack trace or error message to find matching lines in
-                this snapshot. Check the first matching frame and its callers.
-              </p>
-              <textarea
-                rows={5}
-                placeholder={
-                  'Error: Cart is empty\n    at checkout (server/services/checkout.js:6:51)'
-                }
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </>
-          )}
+          <p>
+            Paste a stack trace or error message to find matching lines in
+            this snapshot. Check the first matching frame and its callers.
+          </p>
+          <textarea
+            rows={5}
+            placeholder={
+              'Error: Cart is empty\n    at checkout (server/services/checkout.js:6:51)'
+            }
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
           <p>
             {q.trim()
               ? rows.length
                 ? (rows.length === 200 ? 'First 200' : rows.length) + ' matches'
                 : 'No matches. Try a shorter phrase.'
-              : view === 'search'
-                ? 'Search across ' +
-                  files.length +
-                  ' files or select an API route below.'
-                : 'Matches will appear here.'}
+              : 'Matches will appear here.'}
           </p>
-          {(q.trim()
-            ? rows
-            : view === 'search'
-              ? repo.routes.map((r) => ({
-                  path: r.file,
-                  line: r.line,
-                  text: r.method + ' ' + r.path,
-                }))
-              : []
-          ).map((r, i) => (
+          {rows.map((r, i) => (
             <button
               className="rlrow"
               key={i}
@@ -292,7 +255,7 @@ function Tools({ repo, view, path, line, open, page, go: update, renderChat }) {
               <ArrowUpRight size={17} />
             </button>
           ))}
-          {view === 'debug' && rows[0] && (
+          {rows[0] && (
             <button
               className="btn primary"
               onClick={() => open('impact', rows[0].path, 1)}
