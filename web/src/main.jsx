@@ -112,38 +112,13 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
     () => path ? traceFlow(repo.edges, path) : null,
     [repo.edges, path],
   )
-  const flow = useRef(null)
-  const fitOnOpen = useRef(!viewport.current)
-  const canvas = useRef(null)
   const selectFile = (p) => {
     if (!full && p)
       return open('graph', p)
     pick(p)
   }
-  const [vertical, setVertical] = state(!full || window.innerWidth < 850)
-  useEffect(() => {
-    const pane = canvas.current
-    let frame
-    let lastWidth = pane.clientWidth
-    let lastHeight = pane.clientHeight
-    const observer = new ResizeObserver(() => {
-      const { clientWidth, clientHeight } = pane
-      if (!clientWidth || !clientHeight) return
-      if (clientWidth === lastWidth && clientHeight === lastHeight) return
-      lastWidth = clientWidth
-      lastHeight = clientHeight
-      setVertical(!full || window.innerWidth < 850)
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        flow.current?.fitView({ padding: '22px', duration: 0 })
-      })
-    })
-    observer.observe(pane)
-    return () => {
-      observer.disconnect()
-      cancelAnimationFrame(frame)
-    }
-  }, [full])
+  // Choose the layout once so resizing the pane never moves the graph.
+  const [vertical] = state(() => !full || window.innerWidth < 850)
   const [nodes, edges] = React.useMemo(() => {
     const g = new dagre.graphlib.Graph()
       .setGraph({
@@ -184,23 +159,6 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
       })),
     ]
   }, [repo.id, full, vertical])
-  useEffect(() => {
-    if (!file || !canvas.current) return
-    const frame = requestAnimationFrame(() => {
-      const graph = flow.current
-      const node = nodes.find(n => n.data.path === path)
-      if (!graph || !node || !canvas.current) return
-      const { x, y, zoom } = graph.getViewport()
-      const cx = node.position.x + 89
-      const cy = node.position.y + 30
-      const { clientWidth: w, clientHeight: h } = canvas.current
-      // Keep a selected node visible when the details pane takes some graph space.
-      if (Math.abs(cx * zoom + x - w / 2) + 89 * zoom > w / 2 ||
-          Math.abs(cy * zoom + y - h / 2) + 30 * zoom > h / 2)
-        graph.setCenter(cx, cy, { zoom })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [path, nodes])
   const pathsById = new Map(nodes.map((n) => [n.id, n.data.path]))
   return (
     <section
@@ -222,15 +180,10 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
         )}
       </div>
       <div className={'graph-workspace' + (full ? ' expanded' : '')}>
-      <div ref={canvas} className="map">
+      <div className="map">
         <ReactFlow
           key={repo.id + full}
-          onInit={instance => {
-            flow.current = instance
-            if (fitOnOpen.current) requestAnimationFrame(() => {
-              if (canvas.current) instance.fitView({ padding: '22px', duration: 0 })
-            })
-          }}
+          autoPanOnNodeFocus={false}
           nodes={
             !file
               ? nodes
