@@ -1,5 +1,5 @@
 import { traceFlow } from './traceFlow'
-import Preview, { GraphPanel, links } from './Preview'
+import Preview, { links } from './Preview'
 import { ArrowLeft } from 'lucide-react'
 import React, { useState as state, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -227,7 +227,6 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
           key={repo.id + full}
           onInit={instance => {
             flow.current = instance
-            // The side panel measures itself during mount, after the first graph layout.
             if (fitOnOpen.current) requestAnimationFrame(() => {
               if (canvas.current) instance.fitView({ padding: '22px', duration: 0 })
             })
@@ -282,14 +281,12 @@ function MapView({ repo, open, full = false, path, pick, viewport, ask, busy, ge
         </ReactFlow>
       </div>
       {file && (
-        <GraphPanel>
-          <Preview
-            key={file.path}
-            {...{ repo, file, open, incoming, outgoing }}
-            chat={<FileChat {...{ repo, file, open, ask, busy, gemini }} />}
-            pick={selectFile}
-          />
-        </GraphPanel>
+        <Preview
+          key={file.path}
+          {...{ repo, file, open, incoming, outgoing }}
+          chat={<FileChat {...{ repo, file, open, ask, busy, gemini }} />}
+          pick={selectFile}
+        />
       )}
       </div>
       {!file && (

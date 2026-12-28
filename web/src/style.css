@@ -486,10 +486,10 @@ p,
   min-width: 0;
 }
 .preview {
+  flex: 0 0 30%;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  width: 100%;
   height: 100%;
   background: var(--panel);
   border-top: 1px solid var(--line);
@@ -550,47 +550,6 @@ p,
   margin-top: 6px;
   max-width: 100%;
   text-align: left;
-}
-.graph-side {
-  position: relative;
-  flex: none;
-  z-index: 12;
-}
-.graph-side.floating {
-  position: absolute;
-  inset: 0 0 0 auto;
-  box-shadow: -10px 0 30px #040a1466;
-}
-.graph-divider {
-  position: absolute;
-  inset: 0 auto 0 -7px;
-  width: 15px;
-  display: grid;
-  place-items: center;
-  z-index: 1;
-  cursor: col-resize;
-  touch-action: none;
-  user-select: none;
-  outline: none;
-}
-.graph-divider::before {
-  content: '';
-  width: 7px;
-  height: 46px;
-  border: 2px solid #14263a;
-  border-radius: 8px;
-  background: #7793af;
-  box-shadow: 0 0 0 1px #38536b;
-}
-.graph-divider:is(:hover, :focus-visible, :active)::before {
-  background: var(--cyan);
-  box-shadow: 0 0 0 1px var(--cyan), 0 0 12px #51deed55;
-}
-.graph-divider:is(:hover, :focus-visible, :active) {
-  background: linear-gradient(90deg, transparent 43%, #51deed88 43% 57%, transparent 57%);
-}
-.graph-side.floating .graph-divider {
-  left: 0;
 }
 .preview strong {
   color: var(--cyan);
